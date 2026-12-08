@@ -1,0 +1,21 @@
+$ python3 analysis/run.py poly_check
+=== 1. Cyclic Ring GF(2)[X]/(X^n - 1), Karatsuba, and Headroom Toom-3 Verification ===
+  OHQC-1 (n=17669 prime, ord_n(2)=17668, W=277, r=5): 150/150 Karatsuba & Toom-3(94->96w) == Schoolbook
+  OHQC-3 (n=35851 prime, ord_n(2)=35850, W=561, r=11): 150/150 Karatsuba & Toom-3(188->192w) == Schoolbook
+  OHQC-5 (n=57637 prime, ord_n(2)=57636, W=901, r=37): 150/150 Karatsuba & Toom-3(302->304w) == Schoolbook
+  Unpadded Toom-3(288->96->32) degree-growth control (1,000 OHQC-1 polys): L1 overflows 96w = 514/1000 (51.4%), L2 overflows 32w = 733/1000 (73.3%)
+
+=== 2. GF(2^8) = GF(2)[z]/(0x11B) Exhaustive Field & Primitive Element Verification ===
+  GF(2^8) mod 0x11B: 65,536/65,536 mul/distributive pairs PASS, 255/255 inverses PASS, ord(0x02) = 51, ord(0x03) = 255 (primitive)
+
+=== 3. Reed-Solomon Generator Polynomials g_1, g_3, g_5 & Constant-Time Decoder Verification ===
+  OHQC-1 RS[46,16,31] : g[0..30] exact match (g[0]=74, g[29]=217), t=delta recovered = 400/400, t=delta+1 flagged = 400/400
+  OHQC-3 RS[56,24,33] : g[0..32] exact match (g[0]=56, g[31]=150), t=delta recovered = 400/400, t=delta+1 flagged = 400/400
+  OHQC-5 RS[90,32,59] : g[0..58] exact match (g[0]=35, g[57]=208), t=delta recovered = 400/400, t=delta+1 flagged = 400/400
+
+=== 4. Dup_m-RM(1, 7) Uniform-Codeword Tie-Breaking Verification (100,000 Random Codewords) ===
+  OHQC-1 Dup_3-RM(1,7) (p*=0.344935): uniform fail =  93/100000 (0.0930% = 2^-10.07, ref ~2^-10.05) | all-zero fail =  60/100000 (2^-10.70) | 2-way tie win = 21/52 (40.4%)
+  OHQC-3 Dup_5-RM(1,7) (p*=0.363566): uniform fail =  12/100000 (0.0120% = 2^-13.02, ref ~2^-13.88) | all-zero fail =   6/100000 (2^-14.02) | 2-way tie win = 1/7 (14.3%)
+  OHQC-5 Dup_5-RM(1,7) (p*=0.374973): uniform fail =  57/100000 (0.0570% = 2^-10.78, ref ~2^-10.88) | all-zero fail =  48/100000 (2^-11.02) | 2-way tie win = 11/20 (55.0%)
+
+ALL C99 CYCLIC RING, GF(2^8), REED-SOLOMON, AND DUP-RM TIE-BREAKING CHECKS PASSED.

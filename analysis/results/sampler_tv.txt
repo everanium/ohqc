@@ -1,0 +1,28 @@
+$ python3 analysis/run.py sampler_tv
+=== 1. Exact Rational Total-Variation Distance: 192-bit Floyd vs 32-bit Sendrier-Lemire ===
+Sampler / Profile             n    omega   192b Exact TV   192b Analytic UB   32b Exact TV   32b Max Rel Bias
+--------------------------  -----  -----  --------------  -----------------  -------------  -----------------
+OHQC-1 (secret x, y)        17669     67   2^ -174.33      2^ -171.83     2^ -14.42     1.3975e-04
+OHQC-1 (encaps r1, r2, e)   17669     76   2^ -174.15      2^ -171.65     2^ -14.22     1.5717e-04
+OHQC-3 (secret x, y)        35851    101   2^ -172.80      2^ -170.21     2^ -12.79     4.1616e-04
+OHQC-3 (encaps r1, r2, e)   35851    114   2^ -172.62      2^ -170.04     2^ -12.62     4.7051e-04
+OHQC-5 (secret x, y)        57637    132   2^ -171.74      2^ -169.14     2^ -11.73     8.9629e-04
+OHQC-5 (encaps r1, r2, e)   57637    150   2^ -171.55      2^ -168.96     2^ -11.54     1.0121e-03
+
+  Worst-case single-vector 192-bit Floyd TV distance : 2^-171.55 (analytic UB 2^-168.96 < 2^-168: PASS)
+  Joint 3-vector (r1, r2, e) encryption TV distance  : 2^-169.96 (< 2^-167: PASS)
+
+=== 2. Exhaustive Raw {0, 1}^N Verification of Non-Power-of-2 Batcher Network (N = 1..15) ===
+  Direct brute-force over all 2^N binary vectors for N = 1..15 : PASS (65,534 / 65,534 states)
+
+=== 3. Knuth 0-1 Principle Exhaustive Proof for OHQC Weights omega in {67, 76, 101, 114, 132, 150} ===
+Weight omega   Stages   Comparators   Parallel Depth   Inductive 0-1 Merge States   Random Z^omega Trials
+------------  -------  ------------  ---------------  ---------------------------  ----------------------
+omega =   67      7          698            28                   2751 / 2751              2500 / 2500  PASS
+omega =   76      7          804            28                   3460 / 3460              2500 / 2500  PASS
+omega =  101      7         1121            28                   5861 / 5861              2500 / 2500  PASS
+omega =  114      7         1292            28                   7355 / 7355              2500 / 2500  PASS
+omega =  132      8         1830            36                   9838 / 9838              2500 / 2500  PASS
+omega =  150      8         2110            36                  12528 / 12528             2500 / 2500  PASS
+
+ALL SAMPLER TOTAL-VARIATION AND KNUTH 0-1 SORTING NETWORK PROOFS PASSED.

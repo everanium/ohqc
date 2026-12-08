@@ -1,0 +1,18 @@
+$ python3 analysis/run.py kat_summary
+=== 1. Low-Level Primitives & Cross-Tier Determinism Verification ===
+  OrigamiPermute512 / Inv canonical 512-bit KAT   : PASS (0x946370d21a938507...)
+  OrigamiDerive 64-byte duplex-counter KAT        : PASS (02eb4a41a831cbbf...)
+  OrigamiAONT / Inv bijections (128/192/256-bit)  : PASS (3 / 3 widths)
+  GF(2^8) mod 0x11B Mul / Inv (256 elements)      : PASS (256 / 256)
+
+=== 2. Canonical KEM KAT Vectors, Implicit Rejection, and Canonicality Summary ===
+Suite    Idx   PK_B    CT_B   PK SHA-256 (prefix)   CT SHA-256 (prefix)   Shared Secret (prefix)   Tamper & Canon Checks
+------   ---   ----   -----   -------------------   -------------------   ----------------------   ---------------------
+OHQC-1    #0   2241    4433   a9e8571bb80a49b0..   5460d2b1e2bcac14..   90044f91f1a822ed213c..   3/3 rej + badPK err
+OHQC-1    #1   2241    4433   f9cc8db531a6f999..   b7b4ba714f537c94..   6e6bda62a6fa8a62303d..   3/3 rej + badPK err
+OHQC-3    #0   4514    8978   4300546cd1988713..   d63d6b8f57fa3c61..   cb49aeda49fffcb94f3e..   3/3 rej + badPK err
+OHQC-3    #1   4514    8978   d8304a71f24147b8..   bb7e8d7336b5d711..   d318dcaddc0119cc46e4..   3/3 rej + badPK err
+OHQC-5    #0   7237   14421   2515a4690bbc99dd..   0f20a9a26583925d..   e19ee91a39a8dc46991a..   3/3 rej + badPK err
+OHQC-5    #1   7237   14421   52bad2b79458427f..   ee6b1252e43fe801..   883a8853a4fd08809e2c..   3/3 rej + badPK err
+
+ALL CANONICAL OHQC KAT VECTORS AND IMPLICIT-REJECTION INVARIANTS VERIFIED.

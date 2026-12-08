@@ -1,0 +1,16 @@
+$ python3 analysis/run.py dfr_model2
+=== 1. Inner Dup_m-RM(1, 7) Decoder Bound & Lemma 6.2 Tie-Breaking Audit ===
+Profile   p* Exact    [n2, 8, d_i]   Prop 6.1.4 pi (1/2 ties)   Tie-Omitted Control   Model 1 DFR (Thm 6.1)
+-------   --------    ------------   ------------------------   -------------------   ---------------------
+OHQC-1    0.344935    [384, 8, 192]   2^  -9.82                  2^ -10.39 (omits d_i/2)   2^-117.36
+OHQC-3    0.363566    [640, 8, 320]   2^ -13.65                  2^ -14.14 (omits d_i/2)   2^-185.61
+OHQC-5    0.374973    [640, 8, 320]   2^ -10.72                  2^ -11.15 (omits d_i/2)   2^-242.36
+
+=== 2. Truncated Error Variance & Concatenated DFR: Model 1 vs Model 2 (Bitzer et al. EUROCRYPT 2026) ===
+Profile   Var(x*r2) M1->M2     Trunc Mean (M1 / M2)     Trunc Var (M1 -> M2)      Model 1 DFR   Model 2 DFR   Target Ceiling
+-------   -----------------    --------------------     ----------------------    -----------   -----------   --------------
+OHQC-1    3035.4 -> 1403.3     6092.9 /  6093.1        3991.3 ->  2980.9      2^-117.36     2^-127.9      < 2^-127 (PASS)
+OHQC-3    6501.4 -> 3281.9    13030.2 / 13030.4        8292.9 ->  6539.6      2^-185.61     2^-196.4      < 2^-192 (PASS)
+OHQC-5    10787.3 -> 5736.6    21598.5 / 21598.6       13499.6 -> 10980.7      2^-242.36     2^-257.0      < 2^-256 (PASS)
+
+ALL MODEL 1 AND MODEL 2 DFR INVARIANTS VERIFIED.

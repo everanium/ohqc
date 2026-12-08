@@ -1,0 +1,33 @@
+$ python3 analysis/run.py origami_2adic
+=== 1. Klimov-Shamir T_C(x) = x + (x^2 | C) mod 2^w Exhaustive Cycle Verification ===
+  w = 8 (N = 256, exhaustive over all 256 constants C in 0..255):
+    Even C (C mod 2 == 0)          : bijective =   0 / 128, single-cycle =  0 / 128
+    Odd  C (C mod 2 == 1)          : bijective = 128 / 128
+    Odd  C with C mod 8 in {1, 3} : single-cycle (len 256) =  0 / 64
+    Odd  C with C mod 8 in {5, 7} : single-cycle (len 256) = 64 / 64  [100%]
+  OHQC TSTEP_CONST[0..127] (C mod 8 in {5, 7}): 128 / 128 clamped
+  w = 16 (N = 65,536) single-cycle check       : 128 / 128 OHQC constants have cycle length 65,536
+  w = 16 negative controls (C = 1, C = 3)      : cycle lengths from 0 = 32768, 16384 (< 65,536)
+
+=== 2. TStep64Inv 2-Adic Hensel Contraction Verification (w = 64) ===
+  Contraction invariant v2(x_t - x) >= t across t = 1..64 : PASS (8192 / 8192 trajectories)
+  Minimum observed slack min_t (v2(x_t - x) - t)          : 0 (>= 0)
+  Exact 64-bit preimage recovery at t = 64                : 8192 / 8192 (100.0%)
+
+=== 3. Fold1D & PairHyperplaneCrease Involution and 2-Adic Valuation Jump ===
+  Constant clamping [2^62, 2^63)  : TAU_1D = 128 / 128, TAU_PAIR = 16 / 16
+  Exhaustive w = 8 involutions    : Fold1D = 65536 / 65536, PairHyperplaneCrease = 1048576 / 1048576
+  64-bit boundary + random checks : Fold1D = 10896 / 10896, PairHyperplaneCrease = 10096 / 10096
+  2-adic valuation jump Delta_v2  : MSB bit 63 -> min Delta_v2 = -63; bit 62 -> min Delta_v2 = -62
+  Mean output v2 across 8 lanes after 1 round from MSB flip (v2_in = 63): 0.000
+
+=== 4. OrigamiPermute512, OrigamiAONT (128/192/256b), and OrigamiAcc Bijectivity & SAC ===
+  OrigamiPermute512 canonical KAT & round-trip : PASS (1000 / 1000 random states inverted bit-for-bit)
+  OrigamiPermute512 round diffusion (meanHW)   : r=1:0.3209, r=2:0.4998, r=3:0.5003, r=4:0.4998, r=8:0.5008, r=16:0.4995
+  OrigamiPermute512 512x512 SAC (N=128)        : meanHW = 0.49991, cell range = [0.3125, 0.6953]
+  OrigamiAONT OHQC-1 (128b) (128x128 SAC) : RT = 1000/1000, meanHW = 0.49928, cell range = [0.2500, 0.7188]
+  OrigamiAONT OHQC-3 (192b) (192x192 SAC) : RT = 1000/1000, meanHW = 0.50016, cell range = [0.2344, 0.7656]
+  OrigamiAONT OHQC-5 (256b) (256x256 SAC) : RT = 1000/1000, meanHW = 0.50021, cell range = [0.2500, 0.7656]
+  OrigamiAcc 512-bit tag sensitivity & framing : meanHW = 0.49921, boundary-shift distinct = 256/256
+
+ALL ORIGAMI BIJECTIVITY, 2-ADIC CONTRACTION, AND SAC CHECKS PASSED.
