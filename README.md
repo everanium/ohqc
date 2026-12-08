@@ -5,7 +5,7 @@ Go + Assembly reference implementation of the **OHQC** post-quantum key encapsul
 2. **`Origami-512` & `OrigamiDerive` Dual-Stream Symmetric Layer**: 16-round 512-bit invertible permutation combining single-cycle 2-adic `tstep64(x) = x + ((x * x) | c)` (`c | 5`), 64-bit bit-reversal, involutive `fold1d` and `pair_hyperplane_crease` reflections, and 3-stage 8-lane ARX butterflies, XOR-combined with domain-separated `SHAKE256` (`FIPS 202`).
 3. **`Origami-AONT` Wide-Block Pre-Conditioning & Dual Blinded FO Verification**: Keyed Feistel + `fold1d` all-or-nothing bijection over 128-bit (`OHQC-1`), 192-bit (`OHQC-3`), and 256-bit (`OHQC-5`) message payloads, paired with unconditional Fujisaki-Okamoto re-encryption and dual blinded ciphertext accumulators (`Origami-512` + `SHAKE256`) hardened against partial-codeword and side-channel distinguishers.
 
-Companion C99 + Assembly + PQClean + SUPERCOP reference library: **[`everanium/ohqc-c`](https://github.com/everanium/ohqc-c)**.
+Companion C + Assembly reference library: **[`everanium/ohqc-c`](https://github.com/everanium/ohqc-c)**.
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/everanium/ohqc.svg)](https://pkg.go.dev/github.com/everanium/ohqc)
 [![golangci-lint](https://img.shields.io/badge/golangci--lint-passing-green)](https://golangci-lint.run)
