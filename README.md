@@ -178,7 +178,7 @@ Head-to-head latency (`KeyGen` / `Encaps` / `DecapsFromSeed`, in `µs/op`) measu
 
 [`analysis/README.md`](analysis/README.md) provides reproducible Python, Go, and C verification tools validating the security and algebraic claims of OHQC:
 - **Model 2 Decryption Failure Rate (DFR)**: Convolves exact binomial/hypergeometric error weights through duplicated `RM(1,7)` and outer `[n1, k, 2*delta + 1]` Reed-Solomon decoding (`2^-127.9` for `OHQC-1`, `2^-196.4` for `OHQC-3`, `2^-257.0` for `OHQC-5`).
-- **Information-Set Decoding (ISD) Work Factors**: Evaluates Prange, Stern/Dumer, BJMM, May-Ozerov, and Canto-Torres/Sendrier quasi-cyclic DOOM bounds (`sqrt(n)` syndrome shift speedup on balanced `(x, y)` vs full-cost ciphertext `(r1, r2, e)`).
+- **Information-Set Decoding (ISD) Work Factors**: Evaluates Prange, Stern/Dumer, BJMM, May-Ozerov, `MAGE-Stern`, `KT17` quantum walks, and Canto-Torres/Sendrier quasi-cyclic DOOM bounds on balanced `(x, y)` (distinguishing proven `sqrt(n)` `ExD` syndrome-shift speedup — `141.3 / 208.9 / 270.6` bits `BJMM-ExD`, `136.3 / 203.3 / 264.8` bits `BJMM-Asym ExD`, `135.0 / 202.3 / 263.9` bits `MAGE-Stern ExD` — and conservative `-log2(n)` `CnD` bounds at `128.6 / 194.9 / 255.9` bits, vs full-cost joint ciphertext `(r1, r2, e)` at `M = 1`).
 - **Klimov-Shamir Single-Cycle & 2-Adic Valuation Mixing**: Verifies maximal single-cycle period `2^k` of `x + ((x^2) | c)` when `(c & 5) == 5` and empirical `bitrev64` + `fold1d` 2-adic valuation dispersion (`Delta v_2`).
 - **Polynomial Multiplication Overflow Audit**: Confirms zero degree-overflow across full-degree dense polynomials in `GF(2)[X]/(X^n - 1)` across `OHQC-1`, `OHQC-3`, and `OHQC-5`.
 
