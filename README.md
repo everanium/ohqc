@@ -9,6 +9,7 @@ Companion C + Assembly reference library: **[`everanium/ohqc-c`](https://github.
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/everanium/ohqc.svg)](https://pkg.go.dev/github.com/everanium/ohqc)
 [![golangci-lint](https://img.shields.io/badge/golangci--lint-passing-green)](https://golangci-lint.run)
+[![Coverage](https://img.shields.io/badge/coverage-98%25-brightgreen)](https://github.com/everanium/ohqc)
 [![License: Apache-2.0 / MIT](https://img.shields.io/badge/License-Apache_2.0_OR_MIT-blue.svg)](#license)
 
 ---
