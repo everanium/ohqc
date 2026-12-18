@@ -98,6 +98,10 @@ def c_kat_summary(q, out):
     sh([str(GOBIN), *(["--quick"] if q else [])], out)
 
 
+def c_origami_reduced_round(q, out):
+    sh(py("origami_reduced_round.py", *(["--quick"] if q else [])), out)
+
+
 CHECKS = {
     "dfr_model2": (
         c_dfr_model2,
@@ -146,6 +150,14 @@ CHECKS = {
         "Go cross-tier canonical KAT digests, implicit rejection & canonicality check (F)",
         "1 s",
         "1 s",
+    ),
+    "origami_reduced_round": (
+        c_origami_reduced_round,
+        False,
+        False,
+        "reduced-round Origami-512 SAC/BIC, RX, boomerang, integrals & 16r Tropical DP (G)",
+        "18 s",
+        "6 s",
     ),
 }
 
@@ -207,7 +219,7 @@ def main() -> None:
     try:
         if a.check == "list":
             for k, (_, _, _, d, full, quick_t) in CHECKS.items():
-                print(f"{k:14s} {d}  [full: {full}; --quick: {quick_t}]")
+                print(f"{k:22s} {d}  [full: {full}; --quick: {quick_t}]")
         elif a.check == "clean":
             cleanup_build()
         elif a.check == "all":
