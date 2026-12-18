@@ -831,6 +831,21 @@ func fht128DecodeBody(rxOut []byte, vWords []uint64, n1, mDup int) {
 	wOff := 0
 	for sym := 0; sym < n1; sym++ {
 		clear(h[:])
+		var lo0, hi0 uint64
+		if mDup > 0 {
+			lo0 = vWords[wOff]
+			hi0 = vWords[wOff+1]
+		}
+		y0 := uint32(lo0 & 1)
+		p := uint32(1) |
+			uint32(lo0&6) |
+			uint32((lo0>>1)&8) |
+			uint32((lo0>>4)&16) |
+			uint32((lo0>>11)&32) |
+			uint32((lo0>>26)&64) |
+			uint32((hi0&1)<<7)
+		tieMask := p ^ ((0 - y0) & 0xFF)
+
 		for rep := 0; rep < mDup; rep++ {
 			lo := vWords[wOff]
 			hi := vWords[wOff+1]
@@ -856,20 +871,20 @@ func fht128DecodeBody(rxOut []byte, vWords []uint64, n1, mDup int) {
 			}
 		}
 
-		bestAbs := int32(-1)
-		var bestIdx uint32
-		var bestNeg uint32
-		for u := 0; u < 128; u++ {
+		var bestScore uint32
+		for u := uint32(0); u < 128; u++ {
 			val := h[u]
 			negMask := val >> 31
-			av := (val ^ negMask) - negMask
-			negBit := uint32(negMask & 1)
-
-			gtMask := uint32(int32(bestAbs-av) >> 31)
-			bestAbs = int32((uint32(bestAbs) &^ gtMask) | (uint32(av) & gtMask))
-			bestIdx = (bestIdx &^ gtMask) | (uint32(u) & gtMask)
-			bestNeg = (bestNeg &^ gtMask) | (negBit & gtMask)
+			av := uint32((val ^ negMask) - negMask)
+			negBit := uint32(val-int32(y0)) >> 31
+			score := ((av << 8) | ((0x7F ^ u) << 1) | negBit) ^ tieMask
+			_, borrow := bits.Sub32(bestScore, score, 0)
+			gtMask := -borrow
+			bestScore = (bestScore &^ gtMask) | (score & gtMask)
 		}
+		rawWin := bestScore ^ tieMask
+		bestIdx := (^rawWin >> 1) & 0x7F
+		bestNeg := rawWin & 1
 		rxOut[sym] = byte(bestIdx | (bestNeg << 7))
 	}
 	clear(h[:])

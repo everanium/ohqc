@@ -24,7 +24,7 @@ var raceEnabled = func() bool {
 }()
 
 func TestVersionAndConstants(t *testing.T) {
-	if Version != "0.1.0" || VersionMajor != 0 || VersionMinor != 1 || VersionPatch != 0 {
+	if Version != "0.1.1" || VersionMajor != 0 || VersionMinor != 1 || VersionPatch != 1 {
 		t.Fatalf("unexpected version %s (%d.%d.%d)", Version, VersionMajor, VersionMinor, VersionPatch)
 	}
 	if SecretKeySeedSize != 32 || SharedSecretSize != 32 || SaltSize != 16 {
@@ -1373,5 +1373,137 @@ func BenchmarkRSDecodeCT(b *testing.B) {
 				_ = dispatchRSDecodeCT(dec, cw, spec.n1, spec.k, spec.delta)
 			}
 		})
+	}
+}
+
+func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
+	orig := Tier()
+	defer func() { _ = SetTier(orig) }()
+
+	tiers := AvailableTiers()
+	partners := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x07, 0x08, 0x0F, 0x10,
+		0x15, 0x1F, 0x20, 0x2A, 0x33, 0x3F, 0x40, 0x55,
+		0x69, 0x7E, 0x7F, 0x80, 0x81, 0x82, 0x96, 0xAA,
+		0xC0, 0xCC, 0xD5, 0xE1, 0xF0, 0xFE, 0xFF,
+	}
+
+	var cw0, cw1 [256]uint64
+	for b := 0; b < 256; b++ {
+		cw0[b], cw1[b] = rm17EncodeByteCT(byte(b))
+	}
+
+	for _, mDup := range []int{2, 3, 5} {
+		var errPatterns [][]uint64
+
+		// 1. Forced exact two-way ties (and val == 0 antipodal ties when mDup is even)
+		// taking half of the support bits of c_delta across the mDup repetitions.
+		for pIdx, delta := range partners {
+			if delta == 0x80 && mDup%2 != 0 {
+				continue
+			}
+			d0, d1 := cw0[delta], cw1[delta]
+			var supp []int
+			for rep := 0; rep < mDup; rep++ {
+				for bit := 0; bit < 64; bit++ {
+					if (d0>>uint(bit))&1 != 0 {
+						supp = append(supp, rep*128+bit)
+					}
+				}
+				for bit := 0; bit < 64; bit++ {
+					if (d1>>uint(bit))&1 != 0 {
+						supp = append(supp, rep*128+64+bit)
+					}
+				}
+			}
+			e := make([]uint64, 2*mDup)
+			half := len(supp) / 2
+			shufRng := uint64(0xD1B54A32D192ED03) ^ uint64(pIdx*257+mDup)
+			for i := len(supp) - 1; i > 0; i-- {
+				shufRng ^= shufRng << 13
+				shufRng ^= shufRng >> 7
+				shufRng ^= shufRng << 17
+				j := int(shufRng % uint64(i+1))
+				supp[i], supp[j] = supp[j], supp[i]
+			}
+			for _, idx := range supp[:half] {
+				e[idx/64] |= uint64(1) << uint(idx%64)
+			}
+			errPatterns = append(errPatterns, e)
+		}
+
+		// 2. High-noise pseudo-random patterns (exercising multi-way ties and all 128 Walsh lanes).
+		rng := uint64(0x9E3779B97F4A7C15) ^ uint64(mDup)
+		nextU64 := func() uint64 {
+			rng ^= rng << 13
+			rng ^= rng >> 7
+			rng ^= rng << 17
+			return rng
+		}
+		for k := 0; k < 96; k++ {
+			e := make([]uint64, 2*mDup)
+			for w := range e {
+				// Density ~3/8 to ~1/2 produces frequent 2-way, 4-way, and zero-correlation ties.
+				r0 := nextU64()
+				r1 := nextU64()
+				m := r0 & r1
+				if k%2 == 1 {
+					r2 := nextU64()
+					r3 := nextU64()
+					m |= r2 & r3
+				}
+				e[w] = m
+			}
+			errPatterns = append(errPatterns, e)
+		}
+
+		vWords := make([]uint64, 256*2*mDup)
+		rxRef := make([]byte, 256)
+		rxGot := make([]byte, 256)
+
+		for eIdx, e := range errPatterns {
+			for b := 0; b < 256; b++ {
+				base := b * 2 * mDup
+				for rep := 0; rep < mDup; rep++ {
+					vWords[base+2*rep] = cw0[b] ^ e[2*rep]
+					vWords[base+2*rep+1] = cw1[b] ^ e[2*rep+1]
+				}
+			}
+
+			if err := SetTier("purego"); err != nil {
+				t.Fatalf("SetTier(purego): %v", err)
+			}
+			dispatchFHT128Decode(rxRef, vWords, 256, mDup)
+
+			// Verify exact coset equivariance: Decode(c_b ^ e) == b ^ Decode(e) for all b in 0..255.
+			d0 := rxRef[0]
+			for b := 0; b < 256; b++ {
+				want := byte(b) ^ d0
+				if rxRef[b] != want {
+					t.Fatalf("mDup=%d pattern=%d b=%#02x: coset equivariance violated: got %#02x, want %#02x (d0=%#02x)",
+						mDup, eIdx, b, rxRef[b], want, d0)
+				}
+			}
+
+			// Verify bit-for-bit parity across every available SIMD tier.
+			for _, tier := range tiers {
+				if tier == "purego" {
+					continue
+				}
+				if err := SetTier(tier); err != nil {
+					t.Fatalf("SetTier(%s): %v", tier, err)
+				}
+				clear(rxGot)
+				dispatchFHT128Decode(rxGot, vWords, 256, mDup)
+				if !bytes.Equal(rxGot, rxRef) {
+					for b := 0; b < 256; b++ {
+						if rxGot[b] != rxRef[b] {
+							t.Fatalf("mDup=%d pattern=%d tier=%s b=%#02x: mismatch got %#02x, purego %#02x",
+								mDup, eIdx, tier, b, rxGot[b], rxRef[b])
+						}
+					}
+				}
+			}
+		}
 	}
 }
