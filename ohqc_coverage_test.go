@@ -271,7 +271,7 @@ func TestPublicAPIWrappersAndEdgeCases(t *testing.T) {
 	}
 
 	// Exercise pure-Go polynomial multiplication sizes (<=16 schoolbook, power-of-2 Karatsuba, >960 heap fallback, r==0 cyclic reduce)
-	for _, tc := range []struct{ w, n int }{{4, 256}, {32, 2048}, {970, 62017}} {
+	for _, tc := range []struct{ w, n int }{{4, 256}, {7, 448}, {32, 2048}, {970, 62017}} {
 		a := make([]uint64, tc.w)
 		b := make([]uint64, tc.w)
 		c := make([]uint64, tc.w)
@@ -282,11 +282,40 @@ func TestPublicAPIWrappersAndEdgeCases(t *testing.T) {
 		}
 	}
 
-	// Exercise batcherSort n <= 1 and DecapsFromSeed1/3/5 + randomized KeyGen/Encaps roundtrips
-	var one [1]uint32
-	batcherSortU32CT(one[:])
+	// Exercise division-free Knuth Batcher sort across edge, non-power-of-two, duplicate, and OHQC weight lengths
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 66, 67, 75, 76, 100, 101, 114, 131, 132, 149, 150} {
+		arr := make([]uint32, n)
+		st := uint32(0x9E3779B9) ^ uint32(n*257)
+		for i := 0; i < n; i++ {
+			st ^= st << 13
+			st ^= st >> 17
+			st ^= st << 5
+			arr[i] = st % uint32(n/2+1)
+		}
+		batcherSortU32CT(arr)
+		for i := 1; i < n; i++ {
+			if arr[i-1] > arr[i] {
+				t.Fatalf("batcherSortU32CT(n=%d) not sorted at %d: %d > %d", n, i, arr[i-1], arr[i])
+			}
+		}
+		for i := 0; i < n; i++ {
+			arr[i] = uint32(n - 1 - i)
+		}
+		batcherSortU32CT(arr)
+		for i := 0; i < n; i++ {
+			if arr[i] != uint32(i) {
+				t.Fatalf("batcherSortU32CT(reverse n=%d) got arr[%d]=%d, want %d", n, i, arr[i], i)
+			}
+		}
+	}
 	if _, err := DecapsFromSeed1(&dk1, []byte{1}); err == nil {
 		t.Fatalf("expected error on short ct in DecapsFromSeed1")
+	}
+	if _, err := DecapsFromSeed3(&dk3, []byte{1}); err == nil {
+		t.Fatalf("expected error on short ct in DecapsFromSeed3")
+	}
+	if _, err := DecapsFromSeed5(&dk5, []byte{1}); err == nil {
+		t.Fatalf("expected error on short ct in DecapsFromSeed5")
 	}
 
 	pk1R, dk1R, err := KeyGen1()

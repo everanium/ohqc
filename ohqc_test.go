@@ -24,7 +24,7 @@ var raceEnabled = func() bool {
 }()
 
 func TestVersionAndConstants(t *testing.T) {
-	if Version != "0.1.1" || VersionMajor != 0 || VersionMinor != 1 || VersionPatch != 1 {
+	if Version != "0.1.2" || VersionMajor != 0 || VersionMinor != 1 || VersionPatch != 2 {
 		t.Fatalf("unexpected version %s (%d.%d.%d)", Version, VersionMajor, VersionMinor, VersionPatch)
 	}
 	if SecretKeySeedSize != 32 || SharedSecretSize != 32 || SaltSize != 16 {
@@ -1393,7 +1393,7 @@ func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
 		cw0[b], cw1[b] = rm17EncodeByteCT(byte(b))
 	}
 
-	for _, mDup := range []int{2, 3, 5} {
+	for _, mDup := range []int{2, 3, 5, 7} {
 		var errPatterns [][]uint64
 
 		// 1. Forced exact two-way ties (and val == 0 antipodal ties when mDup is even)

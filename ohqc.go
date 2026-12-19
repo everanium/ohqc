@@ -1297,12 +1297,11 @@ func (pk *PublicKey1) EncapsDerand(coins *[OHQC1CoinsSize]byte) (ct [OHQC1Cipher
 // Encaps generates fresh random coins from crypto/rand and encapsulates a 32-byte shared secret.
 func (pk *PublicKey1) Encaps() (ct [OHQC1CiphertextSize]byte, ss [SharedSecretSize]byte, err error) {
 	var coins [OHQC1CoinsSize]byte
+	defer Zeroize(coins[:])
 	if _, err = rand.Read(coins[:]); err != nil {
-		Zeroize(coins[:])
 		return ct, ss, err
 	}
 	pk.EncapsDerandInto(&ct, &ss, &coins)
-	Zeroize(coins[:])
 	return ct, ss, nil
 }
 
@@ -1436,12 +1435,11 @@ func (pk *PublicKey3) EncapsDerand(coins *[OHQC3CoinsSize]byte) (ct [OHQC3Cipher
 // Encaps generates fresh random coins from crypto/rand and encapsulates a 32-byte shared secret.
 func (pk *PublicKey3) Encaps() (ct [OHQC3CiphertextSize]byte, ss [SharedSecretSize]byte, err error) {
 	var coins [OHQC3CoinsSize]byte
+	defer Zeroize(coins[:])
 	if _, err = rand.Read(coins[:]); err != nil {
-		Zeroize(coins[:])
 		return ct, ss, err
 	}
 	pk.EncapsDerandInto(&ct, &ss, &coins)
-	Zeroize(coins[:])
 	return ct, ss, nil
 }
 
@@ -1573,12 +1571,11 @@ func (pk *PublicKey5) EncapsDerand(coins *[OHQC5CoinsSize]byte) (ct [OHQC5Cipher
 // Encaps generates fresh random coins from crypto/rand and encapsulates a 32-byte shared secret.
 func (pk *PublicKey5) Encaps() (ct [OHQC5CiphertextSize]byte, ss [SharedSecretSize]byte, err error) {
 	var coins [OHQC5CoinsSize]byte
+	defer Zeroize(coins[:])
 	if _, err = rand.Read(coins[:]); err != nil {
-		Zeroize(coins[:])
 		return ct, ss, err
 	}
 	pk.EncapsDerandInto(&ct, &ss, &coins)
-	Zeroize(coins[:])
 	return ct, ss, nil
 }
 
@@ -1711,36 +1708,33 @@ func (pk *PublicKey) Encaps() (ct, ss []byte, err error) {
 	switch pk.ps {
 	case OHQC1:
 		var coins [OHQC1CoinsSize]byte
+		defer Zeroize(coins[:])
 		if _, err = rand.Read(coins[:]); err != nil {
-			Zeroize(coins[:])
 			return nil, nil, err
 		}
 		ct = make([]byte, OHQC1CiphertextSize)
 		ss = make([]byte, SharedSecretSize)
 		pk.pk1.EncapsDerandInto((*[OHQC1CiphertextSize]byte)(ct), (*[SharedSecretSize]byte)(ss), &coins)
-		Zeroize(coins[:])
 		return ct, ss, nil
 	case OHQC3:
 		var coins [OHQC3CoinsSize]byte
+		defer Zeroize(coins[:])
 		if _, err = rand.Read(coins[:]); err != nil {
-			Zeroize(coins[:])
 			return nil, nil, err
 		}
 		ct = make([]byte, OHQC3CiphertextSize)
 		ss = make([]byte, SharedSecretSize)
 		pk.pk3.EncapsDerandInto((*[OHQC3CiphertextSize]byte)(ct), (*[SharedSecretSize]byte)(ss), &coins)
-		Zeroize(coins[:])
 		return ct, ss, nil
 	case OHQC5:
 		var coins [OHQC5CoinsSize]byte
+		defer Zeroize(coins[:])
 		if _, err = rand.Read(coins[:]); err != nil {
-			Zeroize(coins[:])
 			return nil, nil, err
 		}
 		ct = make([]byte, OHQC5CiphertextSize)
 		ss = make([]byte, SharedSecretSize)
 		pk.pk5.EncapsDerandInto((*[OHQC5CiphertextSize]byte)(ct), (*[SharedSecretSize]byte)(ss), &coins)
-		Zeroize(coins[:])
 		return ct, ss, nil
 	default:
 		return nil, nil, ErrInvalidParamSet
@@ -1974,11 +1968,11 @@ func Encaps(ps ParamSet, pk []byte) (ct, ss []byte, err error) {
 		return nil, nil, ErrInvalidPublicKey
 	}
 	var coinsBuf [OHQC5CoinsSize]byte
+	defer Zeroize(coinsBuf[:])
 	coins := coinsBuf[:spec.coinsBytes]
 	if _, err := rand.Read(coins); err != nil {
 		return nil, nil, err
 	}
-	defer Zeroize(coins)
 	ct, ss = encapsRawDerandSpec(spec, pk, coins)
 	return ct, ss, nil
 }
@@ -1996,8 +1990,8 @@ func EncapsDerand(ps ParamSet, pk, coins []byte) (ct, ss []byte, err error) {
 		return nil, nil, ErrInvalidSeedLength
 	}
 	var coinsBuf [OHQC5CoinsSize]byte
+	defer Zeroize(coinsBuf[:])
 	copyBytesScalar(coinsBuf[:spec.coinsBytes], coins)
-	defer Zeroize(coinsBuf[:spec.coinsBytes])
 	ct, ss = encapsRawDerandSpec(spec, pk, coinsBuf[:spec.coinsBytes])
 	return ct, ss, nil
 }

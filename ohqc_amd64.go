@@ -82,16 +82,16 @@ func fht128DecodeAVX2(rxOut *byte, vWords *uint64, n1, mDup int)
 func fht128DecodePCLMUL(rxOut *byte, vWords *uint64, n1, mDup int)
 
 //go:noescape
-func rsEncodeGFNI(cwOut, msg *byte, n1, k, delta int, genPoly *byte)
+func rsEncodeGFNI(cwOut, msg *byte, k, red int, genTop64 *[64]byte)
 
 //go:noescape
-func rsEncodeGFNIAVX2(cwOut, msg *byte, n1, k, delta int, genPoly *byte)
+func rsEncodeGFNIAVX2(cwOut, msg *byte, k, red int, genTop *byte)
 
 //go:noescape
-func rsEncodeAVX2(cwOut, msg *byte, n1, k, delta int, genPoly *byte)
+func rsEncodeAVX2(cwOut, msg *byte, k, red int, genTop *byte)
 
 //go:noescape
-func rsEncodePCLMUL(cwOut, msg *byte, n1, k, delta int, genPoly *byte)
+func rsEncodePCLMUL(cwOut, msg *byte, k, red int, genTop *byte)
 
 //go:noescape
 func rsDecodeCTGFNI(msgOut, rx *byte, n1, k, delta int) uint32
@@ -100,28 +100,16 @@ func rsDecodeCTGFNI(msgOut, rx *byte, n1, k, delta int) uint32
 func rsDecodeCTGFNIAVX2(msgOut, rx *byte, n1, k, delta int) uint32
 
 //go:noescape
-func gf256MulXorVec64GFNIAVX2(dst, src *[64]byte, scalar byte)
-
-//go:noescape
 func gf256MulXorVec64AVX2(dst, src *[64]byte, scalar byte)
 
 //go:noescape
 func gf256MulXorVec64PCLMUL(dst, src *[64]byte, scalar byte)
 
 //go:noescape
-func gf256MulXorVecGFNIAVX2(dst, src *byte, scalar byte, chunks32 int)
-
-//go:noescape
 func gf256MulXorVecAVX2(dst, src *byte, scalar byte, chunks32 int)
 
 //go:noescape
 func gf256MulXorVecPCLMUL(dst, src *byte, scalar byte, chunks16 int)
-
-//go:noescape
-func gf256Horner32GFNIAVX2(dst, bases, coeffs *byte, length int)
-
-//go:noescape
-func gf256Inv32GFNIAVX2(dst, src *byte, chunks32 int)
 
 //go:noescape
 func keccakF1600AVX512(state *[25]uint64)
@@ -893,9 +881,19 @@ func dispatchFHT128Decode(rxOut []byte, vWords []uint64, n1, mDup int) {
 	}
 	switch TierCode() {
 	case TierAVX512:
-		fht128DecodeAVX512(&rxOut[0], &vWords[0], n1, mDup)
+		if mDup <= 63 {
+			fht128DecodeAVX512(&rxOut[0], &vWords[0], n1, mDup)
+		} else {
+			fht128DecodePureGo(rxOut, vWords, n1, mDup)
+			clobberScratchGPRs()
+		}
 	case TierAVX2:
-		fht128DecodeAVX2(&rxOut[0], &vWords[0], n1, mDup)
+		if mDup <= 63 {
+			fht128DecodeAVX2(&rxOut[0], &vWords[0], n1, mDup)
+		} else {
+			fht128DecodePureGo(rxOut, vWords, n1, mDup)
+			clobberScratchGPRs()
+		}
 	case TierPCLMUL:
 		if mDup <= 8 {
 			fht128DecodePCLMUL(&rxOut[0], &vWords[0], n1, mDup)
@@ -909,24 +907,75 @@ func dispatchFHT128Decode(rxOut []byte, vWords []uint64, n1, mDup int) {
 	}
 }
 
+// Precomputed top-aligned 64-byte and 32-byte Reed-Solomon generator tables
+// (g[0..red-1] placed at the top bytes [N-red .. N-1] so SIMD LFSR kernels load
+// the aligned generator vector directly with zero runtime byte-shift loops).
+var kRSGenTop64_15 = [64]byte{
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x4a, 0x51, 0xe0, 0x72, 0xdd, 0x73, 0x6e, 0x58, 0x5b, 0x97, 0x8b, 0x97, 0x54, 0xb8,
+	0x15, 0xf2, 0x61, 0xc7, 0x57, 0x71, 0x68, 0xb8, 0xc5, 0x6f, 0x59, 0x51, 0x9c, 0x47, 0x80, 0xd9,
+}
+
+var kRSGenTop64_16 = [64]byte{
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x38, 0xb4, 0x91, 0x1e, 0x83, 0x69, 0x1c, 0x3c, 0x6b, 0x21, 0xce, 0xb8, 0x9b, 0xf9, 0x99, 0xe7,
+	0x70, 0x0b, 0xe7, 0x01, 0x90, 0xc9, 0x47, 0x3e, 0x08, 0x96, 0x8e, 0xf6, 0x21, 0xd6, 0x1a, 0x96,
+}
+
+var kRSGenTop64_29 = [64]byte{
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23, 0xcb, 0x23, 0x34, 0xa5, 0x79, 0x7d, 0x49, 0x88, 0x2a,
+	0xeb, 0x52, 0xe8, 0x7a, 0x43, 0x62, 0x33, 0xbc, 0xe6, 0x52, 0xa4, 0x75, 0x67, 0xb8, 0xd1, 0xda,
+	0xf4, 0xb5, 0x7a, 0x0a, 0x19, 0x8a, 0xd8, 0xb6, 0xe1, 0x91, 0x64, 0xf4, 0x05, 0x8e, 0xd5, 0xee,
+	0x0f, 0x96, 0x3b, 0x1c, 0xf4, 0xde, 0xfc, 0x55, 0x7d, 0x3b, 0x34, 0xd7, 0xb4, 0x22, 0xad, 0xd0,
+}
+
+var kRSGenTop32_15 = [32]byte{
+	0x00, 0x00, 0x4a, 0x51, 0xe0, 0x72, 0xdd, 0x73, 0x6e, 0x58, 0x5b, 0x97, 0x8b, 0x97, 0x54, 0xb8,
+	0x15, 0xf2, 0x61, 0xc7, 0x57, 0x71, 0x68, 0xb8, 0xc5, 0x6f, 0x59, 0x51, 0x9c, 0x47, 0x80, 0xd9,
+}
+
+var kRSGenTop32_16 = [32]byte{
+	0x38, 0xb4, 0x91, 0x1e, 0x83, 0x69, 0x1c, 0x3c, 0x6b, 0x21, 0xce, 0xb8, 0x9b, 0xf9, 0x99, 0xe7,
+	0x70, 0x0b, 0xe7, 0x01, 0x90, 0xc9, 0x47, 0x3e, 0x08, 0x96, 0x8e, 0xf6, 0x21, 0xd6, 0x1a, 0x96,
+}
+
 func dispatchRSEncode(cwOut, msg []byte, n1, k, delta int, genPoly []byte) {
 	red := n1 - k
-	if k <= 0 || red <= 0 || red > 63 || len(cwOut) < n1 || len(msg) < k || len(genPoly) < red {
+	if k <= 0 || red <= 0 || len(cwOut) < n1 || len(msg) < k || len(genPoly) < red {
+		rsEncodePureGo(cwOut, msg, n1, k, delta, genPoly)
+		clobberScratchGPRs()
+		return
+	}
+	var top64 *[64]byte
+	var topVar *byte
+	switch {
+	case delta == 15 && red == 30:
+		top64 = &kRSGenTop64_15
+		topVar = &kRSGenTop32_15[0]
+	case delta == 16 && red == 32:
+		top64 = &kRSGenTop64_16
+		topVar = &kRSGenTop32_16[0]
+	case delta == 29 && red == 58:
+		top64 = &kRSGenTop64_29
+		topVar = &kRSGenTop64_29[0]
+	default:
 		rsEncodePureGo(cwOut, msg, n1, k, delta, genPoly)
 		clobberScratchGPRs()
 		return
 	}
 	switch TierCode() {
 	case TierAVX512:
-		rsEncodeGFNI(&cwOut[0], &msg[0], n1, k, delta, &genPoly[0])
+		rsEncodeGFNI(&cwOut[0], &msg[0], k, red, top64)
 	case TierAVX2:
 		if hasGFNI {
-			rsEncodeGFNIAVX2(&cwOut[0], &msg[0], n1, k, delta, &genPoly[0])
+			rsEncodeGFNIAVX2(&cwOut[0], &msg[0], k, red, topVar)
 		} else {
-			rsEncodeAVX2(&cwOut[0], &msg[0], n1, k, delta, &genPoly[0])
+			rsEncodeAVX2(&cwOut[0], &msg[0], k, red, topVar)
 		}
 	case TierPCLMUL:
-		rsEncodePCLMUL(&cwOut[0], &msg[0], n1, k, delta, &genPoly[0])
+		rsEncodePCLMUL(&cwOut[0], &msg[0], k, red, topVar)
 	default:
 		rsEncodePureGo(cwOut, msg, n1, k, delta, genPoly)
 		clobberScratchGPRs()
@@ -942,7 +991,6 @@ func rsDecodeCTVectorBM(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) uint3
 //go:noinline
 func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) uint32 {
 	twoD := 2 * delta
-	useGFNI := useAVX2 && hasGFNI
 	nChunks32 := (n1 + 31) / 32
 	nChunks16 := (n1 + 15) / 16
 
@@ -954,29 +1002,20 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 	var evalC [96]byte
 	var numV [96]byte
 	var denV [96]byte
-	var invDen [96]byte
-	var cOdd [32]byte
 	var corr [96]byte
 	var synReVec [64]byte
 
 	// Phase 1: Vectorized syndrome evaluation across all 2*delta roots
-	if useGFNI {
-		gf256Horner32GFNIAVX2(&syn[0], &rsSynPowVec[1][0], &rx[0], n1)
-		if twoD > 32 {
-			gf256Horner32GFNIAVX2(&syn[32], &rsSynPowVec[1][32], &rx[0], n1)
-		}
-		clear(syn[twoD:])
-	} else if useAVX2 {
+	if useAVX2 {
 		for u := 0; u < n1; u++ {
-			gf256MulXorVecAVX2(&syn[0], &rsSynPowVec[u][0], rx[u], 2)
+			gf256MulXorVec64AVX2(&syn, &rsSynPowVec[u], rx[u])
 		}
-		clear(syn[twoD:])
 	} else {
 		for u := 0; u < n1; u++ {
-			gf256MulXorVecPCLMUL(&syn[0], &rsSynPowVec[u][0], rx[u], 4)
+			gf256MulXorVec64PCLMUL(&syn, &rsSynPowVec[u], rx[u])
 		}
-		clear(syn[twoD:])
 	}
+	clear(syn[twoD:])
 
 	// Phase 2: Constant-time Berlekamp-Massey
 	cPoly[0] = 1
@@ -998,12 +1037,10 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 		}
 		bPoly[0] = 0
 
-		if useGFNI {
-			gf256MulXorVecGFNIAVX2(&cPoly[0], &bPoly[0], coef, 2)
-		} else if useAVX2 {
-			gf256MulXorVecAVX2(&cPoly[0], &bPoly[0], coef, 2)
+		if useAVX2 {
+			gf256MulXorVec64AVX2(&cPoly, &bPoly, coef)
 		} else {
-			gf256MulXorVecPCLMUL(&cPoly[0], &bPoly[0], coef, 4)
+			gf256MulXorVec64PCLMUL(&cPoly, &bPoly, coef)
 		}
 
 		dNonZero := byte((uint32(d) | (0 - uint32(d))) >> 31)
@@ -1023,12 +1060,10 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 	// Phase 3: Error evaluator omega = (C * syn) mod X^delta
 	tPoly = syn
 	for t := 0; t < delta; t++ {
-		if useGFNI {
-			gf256MulXorVecGFNIAVX2(&omega[0], &tPoly[0], cPoly[t], 2)
-		} else if useAVX2 {
-			gf256MulXorVecAVX2(&omega[0], &tPoly[0], cPoly[t], 2)
+		if useAVX2 {
+			gf256MulXorVec64AVX2(&omega, &tPoly, cPoly[t])
 		} else {
-			gf256MulXorVecPCLMUL(&omega[0], &tPoly[0], cPoly[t], 4)
+			gf256MulXorVec64PCLMUL(&omega, &tPoly, cPoly[t])
 		}
 		for i := delta - 1; i > 0; i-- {
 			tPoly[i] = tPoly[i-1]
@@ -1037,19 +1072,7 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 	}
 
 	// Phase 4: Vectorized Chien search & Forney evaluation
-	if useGFNI {
-		oddLen := (delta + 1) / 2
-		for i := 0; i < oddLen; i++ {
-			cOdd[i] = cPoly[2*i+1]
-		}
-		for c := 0; c < nChunks32; c++ {
-			off := c * 32
-			gf256Horner32GFNIAVX2(&evalC[off], &rsXInvPowVec[1][off], &cPoly[0], delta+1)
-			gf256Horner32GFNIAVX2(&numV[off], &rsXInvPowVec[1][off], &omega[0], delta)
-			gf256Horner32GFNIAVX2(&denV[off], &rsXInvPowVec[2][off], &cOdd[0], oddLen)
-		}
-		gf256Inv32GFNIAVX2(&invDen[0], &denV[0], nChunks32)
-	} else if useAVX2 {
+	if useAVX2 {
 		for i := 0; i <= delta; i++ {
 			gf256MulXorVecAVX2(&evalC[0], &rsXInvPowVec[i][0], cPoly[i], nChunks32)
 		}
@@ -1082,30 +1105,19 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 		denIsZero := uint32(1) ^ ((uint32(dn) | (0 - uint32(dn))) >> 31)
 		denZero |= isRoot & denIsZero
 
-		var inv byte
-		if useGFNI {
-			inv = invDen[u]
-		} else {
-			inv = gf256InvCT(dn)
-		}
-		errMag := gf256MulCT(numV[u], inv)
+		errMag := gf256MulCT(numV[u], gf256InvCT(dn))
 		applyMask := -byte(isRoot & (1 ^ denIsZero))
 		corr[u] = rx[u] ^ (errMag & applyMask)
 	}
 
 	// Phase 5: Vectorized re-syndrome verification
-	if useGFNI {
-		gf256Horner32GFNIAVX2(&synReVec[0], &rsSynPowVec[1][0], &corr[0], n1)
-		if twoD > 32 {
-			gf256Horner32GFNIAVX2(&synReVec[32], &rsSynPowVec[1][32], &corr[0], n1)
-		}
-	} else if useAVX2 {
+	if useAVX2 {
 		for u := 0; u < n1; u++ {
-			gf256MulXorVecAVX2(&synReVec[0], &rsSynPowVec[u][0], corr[u], 2)
+			gf256MulXorVec64AVX2(&synReVec, &rsSynPowVec[u], corr[u])
 		}
 	} else {
 		for u := 0; u < n1; u++ {
-			gf256MulXorVecPCLMUL(&synReVec[0], &rsSynPowVec[u][0], corr[u], 4)
+			gf256MulXorVec64PCLMUL(&synReVec, &rsSynPowVec[u], corr[u])
 		}
 	}
 
@@ -1130,8 +1142,6 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 	clear(evalC[:])
 	clear(numV[:])
 	clear(denV[:])
-	clear(invDen[:])
-	clear(cOdd[:])
 	clear(corr[:])
 	clear(synReVec[:])
 	runtime.KeepAlive(&syn)
@@ -1142,8 +1152,6 @@ func rsDecodeCTVectorBMBody(msgOut, rx []byte, n1, k, delta int, useAVX2 bool) u
 	runtime.KeepAlive(&evalC)
 	runtime.KeepAlive(&numV)
 	runtime.KeepAlive(&denV)
-	runtime.KeepAlive(&invDen)
-	runtime.KeepAlive(&cOdd)
 	runtime.KeepAlive(&corr)
 	runtime.KeepAlive(&synReVec)
 

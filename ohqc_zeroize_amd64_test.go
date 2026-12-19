@@ -13,10 +13,16 @@ import (
 )
 
 //go:noescape
-func dumpSIMDRegs(dst *[96]uint64, simdMode uint8)
+func dumpSIMDRegs(dst *[288]uint64, simdMode uint8)
 
 //go:noescape
 func dirtySIMDRegForTest(masked uint64)
+
+//go:noescape
+func dirtyYMMUpperForTest(masked uint64)
+
+//go:noescape
+func dirtyZMM27ForTest(masked uint64)
 
 const (
 	hasSIMDRegProbe     = true
@@ -24,7 +30,7 @@ const (
 	ohqcResiduePad      = 2 << 10
 	ohqcResidueWindow   = 32 << 10
 	ohqcResidueSentinel = uint64(0x5A5A5A5A5A5A5A5A)
-	ohqcSIMDWords       = 96
+	ohqcSIMDWords       = 288
 	ohqcStackWords      = ohqcResidueWindow / 8
 	ohqcTotalWords      = ohqcStackWords + ohqcSIMDWords
 )
@@ -89,6 +95,59 @@ func captureOHQCFrameAndRegResidue(call func(), dst *[ohqcTotalWords]uint64) int
 	return written
 }
 
+func testOHQCArchAsmNegativeControls(t *testing.T, res *[ohqcTotalWords]uint64) {
+	origTier := Tier()
+	defer func() { _ = SetTier(origTier) }()
+
+	t.Run("NegativeControl_YMMUpper", func(t *testing.T) {
+		if !hasAVX2 {
+			t.Skip("host CPU lacks AVX2")
+		}
+		if err := SetTier("avx2"); err != nil {
+			t.Fatalf("SetTier(avx2): %v", err)
+		}
+		const mask = uint64(0x5555555555555555)
+		const secret = uint64(0xA1B2C3D4E5F60718)
+		masked := secret ^ mask
+		written := captureOHQCFrameAndRegResidue(func() {
+			dirtyYMMUpperForTest(masked)
+		}, res)
+		if written == 0 {
+			t.Fatal("NegativeControl_YMMUpper: no stack words were written inside the probe window")
+		}
+		if _, _, inStack := scanForOHQCWordsInStack(res, []uint64{secret}); inStack {
+			t.Fatal("NegativeControl_YMMUpper: sentinel unexpectedly appeared in stack window instead of Y11[255:128]")
+		}
+		if _, _, found := scanForOHQCWordsInRegs(res, []uint64{secret}); !found {
+			t.Fatal("NegativeControl_YMMUpper: sentinel planted ONLY in Y11[255:128] was not detected by dumpVEX")
+		}
+	})
+
+	t.Run("NegativeControl_ZMM27", func(t *testing.T) {
+		if !hasAVX512 {
+			t.Skip("host CPU lacks AVX-512")
+		}
+		if err := SetTier("avx512"); err != nil {
+			t.Fatalf("SetTier(avx512): %v", err)
+		}
+		const mask = uint64(0x5555555555555555)
+		const secret = uint64(0x1928374655647382)
+		masked := secret ^ mask
+		written := captureOHQCFrameAndRegResidue(func() {
+			dirtyZMM27ForTest(masked)
+		}, res)
+		if written == 0 {
+			t.Fatal("NegativeControl_ZMM27: no stack words were written inside the probe window")
+		}
+		if _, _, inStack := scanForOHQCWordsInStack(res, []uint64{secret}); inStack {
+			t.Fatal("NegativeControl_ZMM27: sentinel unexpectedly appeared in stack window instead of Z27[511:128]")
+		}
+		if _, _, found := scanForOHQCWordsInRegs(res, []uint64{secret}); !found {
+			t.Fatal("NegativeControl_ZMM27: sentinel planted ONLY in Z27[511:128] was not detected by dumpEVEX")
+		}
+	})
+}
+
 func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint64) {
 	runOrigami := func(name string, fn func(*[8]uint64, *[128]uint64, *[128]uint64, *[128]uint64, *[16]uint64)) {
 		in := new([8]uint64)
@@ -150,20 +209,22 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 	}
 
 	runScatter := func(name string, fn func(*uint64, int, *uint32, *uint64, int)) {
-		wIdx := new([8]uint32)
-		bm := new([8]uint64)
-		words := new([19]uint64)
-		for i := 0; i < 8; i++ {
-			wIdx[i] = uint32(i * 2)
-			bm[i] = uint64(0x1122334455667788) ^ (uint64(i+1) * 0x94D049BB133111EB)
-		}
-		if written := captureOHQCFrameAndRegResidue(func() {
-			fn(&words[0], len(words), &wIdx[0], &bm[0], len(wIdx))
-		}, res); written == 0 {
-			t.Fatalf("[%s] %s: probe missed stack window", tier, name)
-		}
-		if word, off, found := scanForOHQCWords(res, u64SliceToNonZeroWords(bm[:], words[:])); found {
-			t.Fatalf("[%s] %s leaked word %#016x at offset %d", tier, name, word, off)
+		for _, nWords := range []int{19, 27} {
+			wIdx := new([8]uint32)
+			bm := new([8]uint64)
+			words := make([]uint64, nWords)
+			for i := 0; i < 8; i++ {
+				wIdx[i] = uint32(i * 3)
+				bm[i] = uint64(0x1122334455667788) ^ (uint64(i+1) * 0x94D049BB133111EB)
+			}
+			if written := captureOHQCFrameAndRegResidue(func() {
+				fn(&words[0], len(words), &wIdx[0], &bm[0], len(wIdx))
+			}, res); written == 0 {
+				t.Fatalf("[%s] %s(%d): probe missed stack window", tier, name, nWords)
+			}
+			if word, off, found := scanForOHQCWords(res, u64SliceToNonZeroWords(bm[:], words)); found {
+				t.Fatalf("[%s] %s(%d) leaked word %#016x at offset %d", tier, name, nWords, word, off)
+			}
 		}
 	}
 
@@ -241,24 +302,35 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		}
 	}
 
-	runRSEnc := func(name string, fn func(*byte, *byte, int, int, int, *byte)) {
-		msg := new([16]byte)
-		cw := new([46]byte)
-		want := new([46]byte)
-		for i := range msg {
-			msg[i] = byte(0x29 + i*13)
-		}
-		rsEncodePureGo(want[:], msg[:], 46, 16, 15, rsGen15[:])
-		if written := captureOHQCFrameAndRegResidue(func() {
-			fn(&cw[0], &msg[0], 46, 16, 15, &rsGen15[0])
-		}, res); written == 0 {
-			t.Fatalf("[%s] %s: probe missed stack window", tier, name)
-		}
-		if !bytes.Equal(cw[:], want[:]) {
-			t.Fatalf("[%s] %s output mismatch", tier, name)
-		}
-		if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(msg[:], cw[:])); found {
-			t.Fatalf("[%s] %s leaked word %#016x at offset %d", tier, name, word, off)
+	runRSEnc := func(name string, callFn func(cw, msg *byte, k, red int, use64 bool)) {
+		for _, tc := range []struct {
+			n1, k, delta int
+			gen          []byte
+			use64        bool
+		}{
+			{46, 16, 15, rsGen15[:], false},
+			{56, 24, 16, rsGen16[:], false},
+			{90, 32, 29, rsGen29[:], true},
+		} {
+			msg := make([]byte, tc.k)
+			cw := make([]byte, tc.n1)
+			want := make([]byte, tc.n1)
+			for i := range msg {
+				msg[i] = byte(0x29 + i*13)
+			}
+			rsEncodePureGo(want, msg, tc.n1, tc.k, tc.delta, tc.gen)
+			red := tc.n1 - tc.k
+			if written := captureOHQCFrameAndRegResidue(func() {
+				callFn(&cw[0], &msg[0], tc.k, red, tc.use64)
+			}, res); written == 0 {
+				t.Fatalf("[%s] %s(delta=%d): probe missed stack window", tier, name, tc.delta)
+			}
+			if !bytes.Equal(cw, want) {
+				t.Fatalf("[%s] %s(delta=%d) output mismatch", tier, name, tc.delta)
+			}
+			if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(msg, cw)); found {
+				t.Fatalf("[%s] %s(delta=%d) leaked word %#016x at offset %d", tier, name, tc.delta, word, off)
+			}
 		}
 	}
 
@@ -300,6 +372,27 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		}
 	}
 
+	rsTopVar := func(red int) *byte {
+		switch red {
+		case 30:
+			return &kRSGenTop32_15[0]
+		case 32:
+			return &kRSGenTop32_16[0]
+		default:
+			return &kRSGenTop64_29[0]
+		}
+	}
+	rsTop64 := func(red int) *[64]byte {
+		switch red {
+		case 30:
+			return &kRSGenTop64_15
+		case 32:
+			return &kRSGenTop64_16
+		default:
+			return &kRSGenTop64_29
+		}
+	}
+
 	switch tier {
 	case "pclmul":
 		runOrigami("origamiPermute512PCLMUL", origamiPermute512PCLMUL)
@@ -310,7 +403,9 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		runCLMUL("clmulBatch2x2PCLMUL", 2, clmulBatch2x2PCLMUL)
 		runPolyXor("polyXorWordsPCLMUL", polyXorWordsPCLMUL)
 		runFHT("fht128DecodePCLMUL", fht128DecodePCLMUL)
-		runRSEnc("rsEncodePCLMUL", rsEncodePCLMUL)
+		runRSEnc("rsEncodePCLMUL", func(cw, msg *byte, k, red int, _ bool) {
+			rsEncodePCLMUL(cw, msg, k, red, rsTopVar(red))
+		})
 		runGFVec("gf256MulXorVec64PCLMUL", gf256MulXorVec64PCLMUL)
 		runGFVec96("gf256MulXorVecPCLMUL", 6, gf256MulXorVecPCLMUL)
 	case "avx2":
@@ -328,13 +423,15 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		}
 		runPolyXor("polyXorWordsAVX2", polyXorWordsAVX2)
 		runFHT("fht128DecodeAVX2", fht128DecodeAVX2)
-		runRSEnc("rsEncodeAVX2", rsEncodeAVX2)
+		runRSEnc("rsEncodeAVX2", func(cw, msg *byte, k, red int, _ bool) {
+			rsEncodeAVX2(cw, msg, k, red, rsTopVar(red))
+		})
 		runGFVec("gf256MulXorVec64AVX2", gf256MulXorVec64AVX2)
 		runGFVec96("gf256MulXorVecAVX2", 3, gf256MulXorVecAVX2)
 		if hasGFNI {
-			runRSEnc("rsEncodeGFNIAVX2", rsEncodeGFNIAVX2)
-			runGFVec("gf256MulXorVec64GFNIAVX2", gf256MulXorVec64GFNIAVX2)
-			runGFVec96("gf256MulXorVecGFNIAVX2", 3, gf256MulXorVecGFNIAVX2)
+			runRSEnc("rsEncodeGFNIAVX2", func(cw, msg *byte, k, red int, _ bool) {
+				rsEncodeGFNIAVX2(cw, msg, k, red, rsTopVar(red))
+			})
 			msg := new([16]byte)
 			cw := new([46]byte)
 			dec := new([16]byte)
@@ -368,7 +465,9 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		runCLMUL("clmulBatch8x8AVX512", 8, clmulBatch8x8AVX512)
 		runPolyXor("polyXorWordsAVX512", polyXorWordsAVX512)
 		runFHT("fht128DecodeAVX512", fht128DecodeAVX512)
-		runRSEnc("rsEncodeGFNI", rsEncodeGFNI)
+		runRSEnc("rsEncodeGFNI", func(cw, msg *byte, k, red int, _ bool) {
+			rsEncodeGFNI(cw, msg, k, red, rsTop64(red))
+		})
 		msg := new([16]byte)
 		cw := new([46]byte)
 		dec := new([16]byte)

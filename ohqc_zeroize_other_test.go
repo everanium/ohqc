@@ -75,6 +75,11 @@ func captureOHQCFrameAndRegResidue(call func(), dst *[ohqcTotalWords]uint64) int
 	return written
 }
 
+func testOHQCArchAsmNegativeControls(t *testing.T, res *[ohqcTotalWords]uint64) {
+	_ = t
+	_ = res
+}
+
 func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint64) {
 	_ = t
 	_ = tier

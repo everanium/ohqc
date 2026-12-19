@@ -59,14 +59,19 @@ func TestAMD64InternalHelpersCoverage(t *testing.T) {
 	var rx [4]byte
 	var vw [8]uint64
 	dispatchFHT128Decode(rx[:], vw[:], 0, 0)
-	if err := SetTier("pclmul"); err == nil {
-		var rx9 [1]byte
-		var vw18 [18]uint64
-		dispatchFHT128Decode(rx9[:], vw18[:], 1, 9)
-		_ = SetTier("auto")
+	for _, tierName := range []string{"pclmul", "avx2", "avx512"} {
+		if err := SetTier(tierName); err == nil {
+			var rx64 [1]byte
+			var vw128 [128]uint64
+			dispatchFHT128Decode(rx64[:], vw128[:], 1, 64)
+			_ = SetTier("auto")
+		}
 	}
 
 	dispatchRSEncode(nil, nil, 0, 0, 0, nil)
+	var cwCustom [20]byte
+	var msgCustom [10]byte
+	dispatchRSEncode(cwCustom[:], msgCustom[:], 20, 10, 5, rsGen15[:10])
 	dispatchRSDecodeCT(nil, nil, 0, 0, 0)
 
 	// Exercise non-GFNI vectorized RS BM path directly across AVX2 and PCLMUL modes
@@ -78,27 +83,10 @@ func TestAMD64InternalHelpersCoverage(t *testing.T) {
 	rsEncodePureGo(cw[:], msg[:], 46, 16, 15, rsGen15[:])
 	cw[3] ^= 0x5A
 	var dec [16]byte
-	if hasAVX2 && hasGFNI {
-		var cw90 [90]byte
-		var msg32 [32]byte
-		for i := range msg32 {
-			msg32[i] = byte(i + 7)
-		}
-		rsEncodePureGo(cw90[:], msg32[:], 90, 32, 29, rsGen29[:])
-		cw90[5] ^= 0xA5
-		var dec32 [32]byte
-		ok := rsDecodeCTVectorBM(dec32[:], cw90[:], 90, 32, 29, true)
-		if ok != 1 || dec32 != msg32 {
-			t.Fatalf("rsDecodeCTVectorBM(useAVX2=true, GFNI, twoD=58) failed: ok=%d", ok)
-		}
-	}
 	if hasAVX2 {
-		origGFNI := hasGFNI
-		hasGFNI = false
 		ok := rsDecodeCTVectorBM(dec[:], cw[:], 46, 16, 15, true)
-		hasGFNI = origGFNI
 		if ok != 1 || dec != msg {
-			t.Fatalf("rsDecodeCTVectorBM(useAVX2=true, no-GFNI) failed: ok=%d", ok)
+			t.Fatalf("rsDecodeCTVectorBM(useAVX2=true) failed: ok=%d", ok)
 		}
 	}
 	if hasPCLMUL {

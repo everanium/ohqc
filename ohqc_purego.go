@@ -733,8 +733,9 @@ func ctSingleBit64(bitPos uint32) uint64 {
 	return b
 }
 
-// batcherSortU32CT sorts a in place using a fixed-topology Batcher odd-even
-// mergesort network sized to len(a) (zero data-dependent branches or indices).
+// batcherSortU32CT sorts a in place using Knuth's iterative non-power-of-two
+// Batcher odd-even merge sort (TAOCP Vol. 3, Algorithm 5.2.2M) with pure
+// bitmask stage predicates and zero hardware divisions.
 func batcherSortU32CT(a []uint32) {
 	n := len(a)
 	if n <= 1 {
@@ -744,25 +745,28 @@ func batcherSortU32CT(a []uint32) {
 	for top < n {
 		top <<= 1
 	}
-	for p := 1; p < top; p <<= 1 {
-		for k := p; k >= 1; k >>= 1 {
-			for j := k % p; j <= n-1-k; j += 2 * k {
-				limit := k
-				if rem := n - j - k; rem < limit {
-					limit = rem
-				}
-				for i := 0; i < limit; i++ {
-					if (i+j)/(2*p) == (i+j+k)/(2*p) {
-						idx1 := i + j
-						idx2 := idx1 + k
-						x, y := a[idx1], a[idx2]
-						_, borrow := bits.Sub64(uint64(y), uint64(x), 0)
-						swap := uint32(-borrow) & (x ^ y)
-						a[idx1] = x ^ swap
-						a[idx2] = y ^ swap
-					}
+	top >>= 1
+	for p := top; p > 0; p >>= 1 {
+		q := top
+		r := 0
+		d := p
+		for {
+			for i := 0; i+d < n; i++ {
+				if (i & p) == r {
+					ai := a[i]
+					aj := a[i+d]
+					gt := uint32(0) - uint32((uint64(aj)-uint64(ai))>>63)
+					swap := (ai ^ aj) & gt
+					a[i] = ai ^ swap
+					a[i+d] = aj ^ swap
 				}
 			}
+			if q == p {
+				break
+			}
+			d = q - p
+			q >>= 1
+			r = p
 		}
 	}
 }

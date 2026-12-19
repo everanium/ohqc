@@ -81,6 +81,11 @@ func captureOHQCFrameAndRegResidue(call func(), dst *[ohqcTotalWords]uint64) int
 	return written
 }
 
+func testOHQCArchAsmNegativeControls(t *testing.T, res *[ohqcTotalWords]uint64) {
+	_ = t
+	_ = res
+}
+
 func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint64) {
 	if !hasARM64 {
 		return
@@ -130,20 +135,22 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		t.Fatalf("[%s] origamiCounterXORBlocksARM64 leaked word %#016x at offset %d", tier, word, off)
 	}
 
-	wIdx := new([8]uint32)
-	bm := new([8]uint64)
-	scWords := new([19]uint64)
-	for i := 0; i < 8; i++ {
-		wIdx[i] = uint32(i * 2)
-		bm[i] = uint64(0x1122334455667788) ^ (uint64(i+1) * 0x94D049BB133111EB)
-	}
-	if written := captureOHQCFrameAndRegResidue(func() {
-		scatterSupportCTARM64(&scWords[0], len(scWords), &wIdx[0], &bm[0], len(wIdx))
-	}, res); written == 0 {
-		t.Fatalf("[%s] scatterSupportCTARM64: probe missed stack window", tier)
-	}
-	if word, off, found := scanForOHQCWords(res, u64SliceToNonZeroWords(bm[:], scWords[:])); found {
-		t.Fatalf("[%s] scatterSupportCTARM64 leaked word %#016x at offset %d", tier, word, off)
+	for _, nWords := range []int{19, 27} {
+		wIdx := new([8]uint32)
+		bm := new([8]uint64)
+		scWords := make([]uint64, nWords)
+		for i := 0; i < 8; i++ {
+			wIdx[i] = uint32(i * 3)
+			bm[i] = uint64(0x1122334455667788) ^ (uint64(i+1) * 0x94D049BB133111EB)
+		}
+		if written := captureOHQCFrameAndRegResidue(func() {
+			scatterSupportCTARM64(&scWords[0], len(scWords), &wIdx[0], &bm[0], len(wIdx))
+		}, res); written == 0 {
+			t.Fatalf("[%s] scatterSupportCTARM64(%d): probe missed stack window", tier, nWords)
+		}
+		if word, off, found := scanForOHQCWords(res, u64SliceToNonZeroWords(bm[:], scWords)); found {
+			t.Fatalf("[%s] scatterSupportCTARM64(%d) leaked word %#016x at offset %d", tier, nWords, word, off)
+		}
 	}
 
 	inKec := new([25]uint64)
@@ -195,7 +202,6 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 	}
 
 	msg := new([16]byte)
-	cw := new([46]byte)
 	wantCW := new([46]byte)
 	rm := new([276]uint64)
 	rx := new([46]byte)
@@ -212,16 +218,34 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		t.Fatalf("[%s] fht128DecodeARM64 leaked word %#016x at offset %d", tier, word, off)
 	}
 
-	if written := captureOHQCFrameAndRegResidue(func() {
-		rsEncodeARM64(&cw[0], &msg[0], 46, 16, 15, &rsGen15[0])
-	}, res); written == 0 {
-		t.Fatalf("[%s] rsEncodeARM64: probe missed stack window", tier)
-	}
-	if !bytes.Equal(cw[:], wantCW[:]) {
-		t.Fatalf("[%s] rsEncodeARM64 output mismatch", tier)
-	}
-	if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(msg[:], cw[:])); found {
-		t.Fatalf("[%s] rsEncodeARM64 leaked word %#016x at offset %d", tier, word, off)
+	for _, tc := range []struct {
+		n1, k, delta int
+		gen          []byte
+		top          *byte
+	}{
+		{46, 16, 15, rsGen15[:], &kRSGenTop32_15[0]},
+		{56, 24, 16, rsGen16[:], &kRSGenTop32_16[0]},
+		{90, 32, 29, rsGen29[:], &kRSGenTop64_29[0]},
+	} {
+		msgRS := make([]byte, tc.k)
+		cwRS := make([]byte, tc.n1)
+		wantRS := make([]byte, tc.n1)
+		for i := range msgRS {
+			msgRS[i] = byte(0x53 + i*11)
+		}
+		rsEncodePureGo(wantRS, msgRS, tc.n1, tc.k, tc.delta, tc.gen)
+		red := tc.n1 - tc.k
+		if written := captureOHQCFrameAndRegResidue(func() {
+			rsEncodeARM64(&cwRS[0], &msgRS[0], tc.k, red, tc.top)
+		}, res); written == 0 {
+			t.Fatalf("[%s] rsEncodeARM64(delta=%d): probe missed stack window", tier, tc.delta)
+		}
+		if !bytes.Equal(cwRS, wantRS) {
+			t.Fatalf("[%s] rsEncodeARM64(delta=%d) output mismatch", tier, tc.delta)
+		}
+		if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(msgRS, cwRS)); found {
+			t.Fatalf("[%s] rsEncodeARM64(delta=%d) leaked word %#016x at offset %d", tier, tc.delta, word, off)
+		}
 	}
 
 	gfDst := new([64]byte)
