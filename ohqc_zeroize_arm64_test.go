@@ -153,6 +153,41 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		}
 	}
 
+	for _, tc := range []struct {
+		wCount int
+		logN   int
+		omega  int
+	}{
+		{277, 9, 76},
+		{901, 10, 150},
+	} {
+		netN := 1 << uint(tc.logN)
+		wIdx := make([]uint32, tc.omega)
+		bm := make([]uint64, tc.omega)
+		bfMask := new([1024]uint64)
+		bfTag := new([1024]uint32)
+		bfDist := new([256]uint32)
+		scWords := make([]uint64, tc.wCount)
+		for i := 0; i < tc.omega; i++ {
+			wIdx[i] = uint32((i * (tc.wCount - 1)) / tc.omega)
+			bm[i] = uint64(0x13579BDF2468ACE1) ^ (uint64(i+1) * 0x94D049BB133111EB)
+		}
+		scatterCoalesceAndCompactCT(bfMask, bfTag, bfDist, wIdx, bm, netN)
+		if written := captureOHQCFrameAndRegResidue(func() {
+			scatterButterflyARM64(&scWords[0], tc.wCount, &bfMask[0], &bfTag[0], tc.logN, tc.omega)
+		}, res); written == 0 {
+			t.Fatalf("[%s] scatterButterflyARM64(%d): probe missed stack window", tier, tc.wCount)
+		}
+		for i := 0; i < netN; i++ {
+			if bfMask[i] != 0 || bfTag[i] != 0 {
+				t.Fatalf("[%s] scatterButterflyARM64(%d) left non-zero buffer at %d: mask=%#x tag=%#x", tier, tc.wCount, i, bfMask[i], bfTag[i])
+			}
+		}
+		if word, off, found := scanForOHQCWords(res, u64SliceToNonZeroWords(bm, scWords)); found {
+			t.Fatalf("[%s] scatterButterflyARM64(%d) leaked word %#016x at offset %d", tier, tc.wCount, word, off)
+		}
+	}
+
 	inKec := new([25]uint64)
 	stKec := new([25]uint64)
 	for i := 0; i < 25; i++ {

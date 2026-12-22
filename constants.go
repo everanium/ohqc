@@ -1,10 +1,10 @@
 package ohqc
 
 const (
-	Version      = "0.1.2"
+	Version      = "0.1.3"
 	VersionMajor = 0
 	VersionMinor = 1
-	VersionPatch = 2
+	VersionPatch = 3
 
 	// Common KEM byte sizes
 	SecretKeySeedSize = 32

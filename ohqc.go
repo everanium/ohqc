@@ -237,12 +237,15 @@ type kemScratch struct {
 	p3         [901]uint64
 	p4         [901]uint64
 	p5         [901]uint64
+	bfMask     [1024]uint64
+	bfTag      [1024]uint32
+	bfDist     [256]uint32
 	raw1       [7208]byte
 	raw2       [7208]byte
 	raw3       [7208]byte
 	raw4       [7208]byte
 	eCtx       [14500]byte
-	stream     [3600]byte
+	stream     [3840]byte
 	transcript [16384]byte
 	cw         [96]byte
 	rx         [96]byte
@@ -264,7 +267,11 @@ func init() {
 		}
 	}
 	for u := 0; u < 90; u++ {
-		xInv := rsAlphaPow[(255-(u%255))%255]
+		idx := 0
+		if u > 0 {
+			idx = 255 - u
+		}
+		xInv := rsAlphaPow[idx]
 		p := byte(1)
 		for i := 0; i < 60; i++ {
 			rsXInvPowVec[i][u] = p
@@ -284,6 +291,13 @@ func releaseKEMScratch(sc *kemScratch, spec *paramSpec) {
 		clear(sc.p3[:spec.w])
 		clear(sc.p4[:spec.w])
 		clear(sc.p5[:spec.w])
+		netN := 1024
+		if spec.w <= 512 {
+			netN = 512
+		}
+		clear(sc.bfMask[:netN])
+		clear(sc.bfTag[:netN])
+		clear(sc.bfDist[:])
 		clear(sc.raw1[:spec.uBytes])
 		clear(sc.raw2[:spec.uBytes])
 		clear(sc.raw3[:spec.uBytes])
@@ -293,6 +307,10 @@ func releaseKEMScratch(sc *kemScratch, spec *paramSpec) {
 		clear(sc.stream[:24*spec.omegaR])
 		clear(sc.cw[:spec.n1])
 		clear(sc.rx[:spec.n1])
+	} else {
+		clear(sc.bfMask[:])
+		clear(sc.bfTag[:])
+		clear(sc.bfDist[:])
 	}
 	runtime.KeepAlive(sc)
 	kemScratchPool.Put(sc)
@@ -865,34 +883,38 @@ func expandHInto(hWords []uint64, seedPK []byte, spec *paramSpec, sc *kemScratch
 
 func sampleFixedWeightScratch(words []uint64, domainTag string, seed, ctx []byte, n, omega, wCount int, sc *kemScratch) {
 	need := 24 * omega
-	origamiDeriveWithBuf(sc.stream[:need], domainTag, seed, ctx, sc.transcript[:0])
-
+	var stream []byte
 	var posBuf [160]uint32
 	var wIdxBuf [160]uint32
 	var bitMaskBuf [160]uint64
 	var pos, wIdx []uint32
 	var bitMask []uint64
 	if omega <= len(posBuf) {
+		stream = sc.stream[:need]
 		pos = posBuf[:omega]
 		wIdx = wIdxBuf[:omega]
 		bitMask = bitMaskBuf[:omega]
 	} else {
+		stream = make([]byte, need)
 		pos = make([]uint32, omega)
 		wIdx = make([]uint32, omega)
 		bitMask = make([]uint64, omega)
 		defer func() {
+			clear(stream)
 			clear(pos)
 			clear(wIdx)
 			clear(bitMask)
+			runtime.KeepAlive(stream)
 			runtime.KeepAlive(pos)
 			runtime.KeepAlive(wIdx)
 			runtime.KeepAlive(bitMask)
 		}()
 	}
+	origamiDeriveWithBuf(stream, domainTag, seed, ctx, sc.transcript[:0])
 
 	for k := 0; k < omega; k++ {
 		m := uint64(n - omega + k)
-		r := uint32(multiplyHigh192(sc.stream[k*24:k*24+24], m+1))
+		r := uint32(multiplyHigh192(stream[k*24:k*24+24], m+1))
 		var found uint32
 		for j := 0; j < k; j++ {
 			diff := pos[j] ^ r
@@ -911,8 +933,9 @@ func sampleFixedWeightScratch(words []uint64, domainTag string, seed, ctx []byte
 		bitMask[k] = ctSingleBit64(pk & 63)
 	}
 
-	dispatchScatterSupportCT(words[:wCount], wIdx, bitMask)
+	dispatchScatterSupportCT(words[:wCount], wIdx, bitMask, sc)
 
+	clear(stream)
 	if omega <= len(posBuf) {
 		clear(posBuf[:omega])
 		clear(wIdxBuf[:omega])

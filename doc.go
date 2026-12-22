@@ -4,6 +4,11 @@
 // Origami-AONT message pre-conditioning, dual-PRG symmetric derivation, and
 // dual blinded Fujisaki-Okamoto ciphertext verification.
 //
+// Fixed-weight support sets are sampled via division-free 192-bit fixed-point
+// Robert Floyd sampling, omega-sized Knuth Batcher odd-even merge sorting, and
+// hybrid constant-time Step 3 word scatter (9/10-stage 512/1024-slot coalesced
+// monotone Nassimi-Sahni butterfly routing on purego and arm64 NEON; 100%
+// register-resident ZMM/YMM/XMM word accumulators on x86-64 SIMD tiers).
 // All primitives execute in constant time with respect to secret inputs and
 // scrub temporary stack buffers, pooled scratch arenas, SIMD vector registers,
 // and scratch general-purpose registers before returning.

@@ -19,7 +19,7 @@ Companion C99 + Assembly reference library: **[everanium/ohqc-c](https://github.
 `ohqc` instantiates the Hamming Quasi-Cyclic (HQC) code-based KEM paradigm ([Aguilar Melchor et al., IEEE Trans. Inf. Theory 2018](https://doi.org/10.1109/TIT.2018.2804444)) over primitive prime degrees n (2 primitive modulo n, so X^n - 1 = (X - 1) * Phi_n(X) over GF(2)) with four defense-in-depth structural layers:
 
 - **Overflow-Safe Binary Polynomial Arithmetic in GF(2)[X]/(X^n - 1)**: Hierarchical 3-way and 2-way Karatsuba decomposition (288 = 3 * 3 * 32 words for OHQC-1, 576 = 2 * 288 words for OHQC-3, 960 = 3 * 320 words for OHQC-5) achieves zero intermediate degree growth and zero (1 + X) divisions, followed by single-pass cyclic folding modulo X^n - 1.
-- **Division-Free 192-Bit Constant-Time Fixed-Weight Sampling**: Samples fixed-weight support sets (omega, omega_r, omega_e) via constant-time Robert Floyd sampling driven by 192-bit fixed-point `floor(U_k * bound / 2^192)` (three 64x64->128 multiplies, zero hardware DIV instructions), division-free Knuth Batcher odd-even mergesort sized to omega, constant-shift `ctSingleBit64` mask generation, and SIMD / unrolled L1-resident word sweeps.
+- **Division-Free 192-Bit Constant-Time Fixed-Weight Sampling**: Samples fixed-weight support sets (omega, omega_r, omega_e) via constant-time Robert Floyd sampling driven by 192-bit fixed-point `floor(U_k * bound / 2^192)` (three 64x64->128 multiplies, zero hardware DIV instructions), division-free Knuth Batcher odd-even mergesort sized to omega, constant-shift `ctSingleBit64` mask generation, and hybrid microarchitectural Step 3 constant-time word scatter: on `purego` and `arm64` NEON, sorted `(wIdx, bitMask)` pairs route through a 9/10-stage (`512`/`1024`-slot) coalesced monotone Nassimi-Sahni butterfly routing network (backward adjacent-word coalescing, LSB-first barrel stream compaction, and MSB-to-LSB butterfly expansion with `O(omega)` upper-half pruning when `half >= omega`); on `x86-64` SIMD tiers (`avx512` 16-word `Loop16`, `avx2` 8-word `Loop8`, `pclmul` 4-word `Loop4`), Step 3 executes 100% register-resident inside `ZMM`/`YMM`/`XMM` accumulators, avoiding 12–16 KiB L1D scratch-buffer allocation, store-to-load forwarding traffic, and buffer-zeroization overhead while preserving bit-identical output across all tiers.
 - **Constant-Time Concatenated RS + Dup_m-RM(1,7) Decoding**: Decodes duplicated first-order Reed-Muller blocks via 7-stage 128-point Fast Hadamard Transforms (FHT-128) with branchless 8-bit information-set syndrome tie-breaking, followed by branchless Berlekamp-Massey key-equation solving, Chien root search, Forney error evaluation, and full syndrome re-verification over GF(2^8) = GF(2)[z] / (z^8 + z^4 + z^3 + z + 1) (`0x11B`, primitive element alpha = `0x03`).
 - **Origami-512 Dual-Stream PRF, Origami-AONT, and Blinded FO Equality**: Every symmetric expansion in `OrigamiDerive` XORs an independent SHAKE256 stream with a 256-bit rate Origami-512 duplex-counter stream; `OrigamiAONT` couples all k message bytes across `PK_digest` and `salt` prior to RS + RM encoding; and `Decaps` unconditionally re-encrypts the candidate message and compares (u, v) against (u', v') through per-decapsulation blinded Origami-512 and SHAKE256 accumulators.
 - **Zero External Crypto Heap Escapes & Full Register/Stack Hygiene**: Includes an internal zero-allocation value-struct Keccak-f[1600] / SHAKE256 sponge (`go.mod` depends solely on `golang.org/x/sys`), pooled scratch arenas (0 allocs/op steady-state across `KeyGenDerand{1,3,5}`, `PublicKey{1,3,5}.EncapsDerand`, `ExpandedSecretKey{1,3,5}.Decaps`, and `DecapsFromSeed{1,3,5}`), concurrency-safe `ExpandedSecretKey.Close()`, and verified stack/register scrubbing across all tiers.
@@ -86,11 +86,11 @@ At package initialization, `ohqc` probes CPU capabilities (`cpu_amd64.go`, `cpu_
 
 | Tier | Architectures | Required ISA Extensions | Accelerated Hot Paths |
 | :--- | :--- | :--- | :--- |
-| **`avx512`** | Intel Ice Lake+, AMD Zen 4+ | AVX-512F/BW/DQ/VL + VPCLMULQDQ + GFNI | 8-way transposed ZMM `OrigamiDerive` counter squeeze + batched absorb + immediate-shuffle ZMM Origami-512, 512-bit ZMM `VPCLMULQDQ` batched 8x8 Karatsuba polynomial leaves, GFNI (`VGF2P8MULB` / `VGF2P8AFFINEINVQB`) RS codecs, ZMM support scatter, FHT-128, and `VPTERNLOGQ` Keccak-f[1600] |
-| **`avx2`** | Intel Haswell+, AMD Zen 1+ | AVX + AVX2 + BMI1 + SSE4.1 + PCLMULQDQ | 4-way transposed YMM `OrigamiDerive` counter squeeze + batched absorb + YMM Origami-512, pure-YMM `VPCLMULQDQ` / `PCLMULQDQ` batched 4x4 polynomial leaves, vectorized GFNI / `VPSHUFB` GF(2^8) RS codecs, YMM support scatter, FHT-128, and 64-bit BMI1 `ANDNQ` Keccak-f[1600] |
-| **`pclmul`** | Intel Westmere+, AMD Bulldozer+ | SSE4.1 + PCLMULQDQ | 128-bit XMM `PCLMULQDQ` batched 2x2 polynomial leaves, vectorized `PSHUFB` GF(2^8) RS codecs, SSE4.1 FHT-128 and support scatter, batched 64-bit GPR Origami-512, and 64-bit GPR Keccak-f[1600] |
-| **`arm64`** | Apple Silicon, AWS Graviton, ARMv8-A+ | NEON (ASIMD) + PMULL (FEAT_PMULL) | 128-bit NEON `PMULL` / `PMULL2` batched 2x2 polynomial leaves, 64-bit GPR `RBIT` Origami-512 (batched absorb & counter squeeze), 64-bit GPR Keccak-f[1600], and NEON `VTBL` GF(2^8) RS codecs, FHT-128, and support scatter |
-| **`purego`** | All architectures (386, s390x, riscv64, wasm, ...) | Portable 64-bit Go | Constant-time stride-5 non-carrying `clmul64CT` + hierarchical Karatsuba, division-free 192-bit Floyd sampler with Knuth Batcher sort and 4-way unrolled support scatter, branchless FHT-128 & BM/Chien-Forney RS decoder |
+| **`avx512`** | Intel Ice Lake+, AMD Zen 4+ | AVX-512F/BW/DQ/VL + VPCLMULQDQ + GFNI | 8-way transposed ZMM `OrigamiDerive` counter squeeze + batched absorb + immediate-shuffle ZMM Origami-512, 512-bit ZMM `VPCLMULQDQ` batched 8x8 Karatsuba polynomial leaves, GFNI (`VGF2P8MULB` / `VGF2P8AFFINEINVQB`) RS codecs, 16-word register-resident ZMM support scatter, FHT-128, and `VPTERNLOGQ` Keccak-f[1600] |
+| **`avx2`** | Intel Haswell+, AMD Zen 1+ | AVX + AVX2 + BMI1 + SSE4.1 + PCLMULQDQ | 4-way transposed YMM `OrigamiDerive` counter squeeze + batched absorb + YMM Origami-512, pure-YMM `VPCLMULQDQ` / `PCLMULQDQ` batched 4x4 polynomial leaves, vectorized GFNI / `VPSHUFB` GF(2^8) RS codecs, 8-word register-resident YMM support scatter, FHT-128, and 64-bit BMI1 `ANDNQ` Keccak-f[1600] |
+| **`pclmul`** | Intel Westmere+, AMD Bulldozer+ | SSE4.1 + PCLMULQDQ | 128-bit XMM `PCLMULQDQ` batched 2x2 polynomial leaves, vectorized `PSHUFB` GF(2^8) RS codecs, SSE4.1 FHT-128 and 4-word register-resident XMM support scatter, batched 64-bit GPR Origami-512, and 64-bit GPR Keccak-f[1600] |
+| **`arm64`** | Apple Silicon, AWS Graviton, ARMv8-A+ | NEON (ASIMD) + PMULL (FEAT_PMULL) | 128-bit NEON `PMULL` / `PMULL2` batched 2x2 polynomial leaves, 64-bit GPR `RBIT` Origami-512 (batched absorb & counter squeeze), 64-bit GPR Keccak-f[1600], and NEON `VTBL` GF(2^8) RS codecs, FHT-128, and 9/10-stage coalesced monotone butterfly support scatter |
+| **`purego`** | All architectures (386, s390x, riscv64, wasm, ...) | Portable 64-bit Go | Constant-time stride-5 non-carrying `clmul64CT` + hierarchical Karatsuba, division-free 192-bit Floyd sampler with Knuth Batcher sort and 9/10-stage coalesced monotone butterfly support scatter, branchless FHT-128 & BM/Chien-Forney RS decoder |
 
 > **Register and stack zeroization:** Hardware assembly routines run with 0-byte stack frames (`NOSPLIT`) and scrub all touched SIMD vector registers (`PXOR` / `VPXOR` / `VPXORD`, executing `VZEROUPPER` strictly after vector register zeroing on x86-64; `VEOR` on `V0..V31` on arm64) and scratch general-purpose registers before `RET`. Portable Go kernels execute inside `//go:noinline` body functions followed by sibling stack-frame and GPR scrubbers (`wipeKernelStack`, `wipeSoftwareStack`), while pooled scratch arenas (`kemScratch`, `polyMulScratch`, `amd64PolyArena`, `arm64PolyArena`) scrub active ranges before returning to `sync.Pool`. Verified by `TestFusedKernelsLeaveNoSecretInFrame` (`ohqc_zeroize*_test.go`).
 
@@ -104,25 +104,26 @@ Single-goroutine latency in microseconds (µs/op, 0 allocs/op across `KeyGenDera
 
 | Operation | `purego` (µs) | `pclmul` (µs) | `avx2` (µs) | `avx512` (µs) | Speedup (`avx512` vs `purego`) |
 | :--- | ---: | ---: | ---: | ---: | :---: |
-| **OHQC-1 KeyGen** | 449.3 | 114.7 | 66.1 | **42.6** | 10.5x |
-| **OHQC-1 Encaps (`PublicKey1`)** | 921.7 | 232.1 | 148.5 | **109.6** | 8.4x |
-| **OHQC-1 Encaps (raw pk bytes)** | 946.3 | 275.4 | 173.7 | **125.0** | 7.6x |
-| **OHQC-1 Decaps (`ExpandedSecretKey1`)** | 1,558.9 | 434.0 | 285.0 | **215.7** | 7.2x |
-| **OHQC-1 DecapsFromSeed** | 2,038.0 | 555.1 | 358.9 | **268.9** | 7.6x |
-| **OHQC-3 KeyGen** | 1,187.8 | 227.0 | 130.3 | **84.5** | 14.1x |
-| **OHQC-3 Encaps (`PublicKey3`)** | 2,433.8 | 467.1 | 315.7 | **224.7** | 10.8x |
-| **OHQC-3 Encaps (raw pk bytes)** | 2,472.9 | 546.5 | 348.5 | **255.8** | 9.7x |
-| **OHQC-3 Decaps (`ExpandedSecretKey3`)** | 3,888.2 | 857.9 | 585.2 | **444.7** | 8.7x |
-| **OHQC-3 DecapsFromSeed** | 5,093.4 | 1,100.8 | 730.0 | **536.8** | 9.5x |
-| **OHQC-5 KeyGen** | 2,540.4 | 392.2 | 248.3 | **152.3** | 16.7x |
-| **OHQC-5 Encaps (`PublicKey5`)** | 5,161.1 | 805.5 | 546.6 | **392.2** | 13.2x |
-| **OHQC-5 Encaps (raw pk bytes)** | 5,386.0 | 931.6 | 619.3 | **439.7** | 12.2x |
-| **OHQC-5 Decaps (`ExpandedSecretKey5`)** | 8,426.8 | 1,481.2 | 1,027.0 | **761.5** | 11.1x |
-| **OHQC-5 DecapsFromSeed** | 10,894.4 | 1,901.3 | 1,297.5 | **933.3** | 11.7x |
-| `PolyMulMod` (OHQC-1 / 3 / 5) | 310.1 / 945.2 / 2,214.6 | 17.7 / 53.4 / 129.8 | 13.6 / 41.2 / 101.1 | **9.3 / 27.3 / 67.4** | 32.9x–34.6x |
-| `FHT128Decode` (OHQC-1 / 3 / 5) | 48.2 / 70.8 / 113.7 | 5.7 / 8.0 / 12.8 | 1.8 / 2.4 / 3.8 | **1.3 / 1.7 / 2.7** | 37.1x–42.1x |
-| `RSDecodeCT` (OHQC-1 / 3 / 5) | 76.6 / 96.2 / 274.4 | 13.9 / 16.1 / 36.7 | 0.68 / 0.73 / 1.21 | **0.74 / 0.78 / 1.31** | 103.5x–209.5x |
-| `OrigamiPermute512` (ns/op) | 532.9 ns | 351.0 ns | 228.7 ns | **185.9 ns** | 2.9x |
+| **OHQC-1 KeyGen** | 442.9 | 114.9 | 64.1 | **42.7** | 10.4x |
+| **OHQC-1 Encaps (`PublicKey1`)** | 876.0 | 229.9 | 148.4 | **109.3** | 8.0x |
+| **OHQC-1 Encaps (raw pk bytes)** | 950.7 | 271.3 | 172.6 | **126.5** | 7.5x |
+| **OHQC-1 Decaps (`ExpandedSecretKey1`)** | 1,521.2 | 430.3 | 286.0 | **215.2** | 7.1x |
+| **OHQC-1 DecapsFromSeed** | 1,971.3 | 558.3 | 355.2 | **262.9** | 7.5x |
+| **OHQC-3 KeyGen** | 1,153.2 | 226.7 | 128.5 | **84.7** | 13.6x |
+| **OHQC-3 Encaps (`PublicKey3`)** | 2,307.1 | 453.8 | 305.2 | **227.5** | 10.1x |
+| **OHQC-3 Encaps (raw pk bytes)** | 2,446.7 | 535.0 | 355.4 | **256.7** | 9.5x |
+| **OHQC-3 Decaps (`ExpandedSecretKey3`)** | 3,868.6 | 854.8 | 583.7 | **441.9** | 8.8x |
+| **OHQC-3 DecapsFromSeed** | 4,992.2 | 1,097.6 | 735.0 | **537.0** | 9.3x |
+| **OHQC-5 KeyGen** | 2,473.8 | 391.6 | 234.2 | **152.6** | 16.2x |
+| **OHQC-5 Encaps (`PublicKey5`)** | 4,942.6 | 795.5 | 546.3 | **392.7** | 12.6x |
+| **OHQC-5 Encaps (raw pk bytes)** | 5,124.3 | 923.4 | 627.0 | **439.3** | 11.7x |
+| **OHQC-5 Decaps (`ExpandedSecretKey5`)** | 8,133.1 | 1,505.8 | 1,023.1 | **757.4** | 10.7x |
+| **OHQC-5 DecapsFromSeed** | 10,651.2 | 1,901.0 | 1,276.7 | **931.0** | 11.4x |
+| `PolyMulMod` (OHQC-1 / 3 / 5) | 312.3 / 944.4 / 2,150.3 | 17.4 / 51.9 / 128.9 | 13.7 / 40.6 / 100.9 | **9.3 / 27.0 / 67.7** | 31.8x–35.0x |
+| `FHT128Decode` (OHQC-1 / 3 / 5) | 47.6 / 69.3 / 111.4 | 5.7 / 8.0 / 12.8 | 1.8 / 2.4 / 3.8 | **1.3 / 1.7 / 2.7** | 36.6x–41.3x |
+| `RSDecodeCT` (OHQC-1 / 3 / 5) | 76.7 / 96.0 / 273.0 | 14.0 / 16.1 / 37.2 | 0.67 / 0.72 / 1.20 | **0.74 / 0.78 / 1.31** | 103.6x–208.4x |
+| `ScatterSupport` (OHQC-1 / 3 / 5) | 6.57 / 13.13 / 14.47 | 4.07 / 12.07 / 25.28 | 2.04 / 5.97 / 12.53 | **1.23 / 3.67 / 7.58** | 1.9x–5.3x |
+| `OrigamiPermute512` (ns/op) | 533.7 ns | 349.3 ns | 225.6 ns | **186.1 ns** | 2.9x |
 
 ### 2. ARM64 — AWS Graviton4 (c8g.4xlarge, Neoverse-V2, linux/arm64)
 
@@ -130,25 +131,26 @@ Single-goroutine latency in microseconds (µs/op, 0 allocs/op on pre-parsed and 
 
 | Operation | `purego` (µs) | `arm64` NEON + PMULL (µs) | Speedup (`arm64` vs `purego`) |
 | :--- | ---: | ---: | :---: |
-| **OHQC-1 KeyGen** | 465.9 | **106.5** | 4.4x |
-| **OHQC-1 Encaps (`PublicKey1`)** | 926.2 | **215.1** | 4.3x |
-| **OHQC-1 Encaps (raw pk bytes)** | 969.0 | **252.7** | 3.8x |
-| **OHQC-1 Decaps (`ExpandedSecretKey1`)** | 1,569.7 | **435.0** | 3.6x |
-| **OHQC-1 DecapsFromSeed** | 2,043.8 | **553.9** | 3.7x |
-| **OHQC-3 KeyGen** | 1,276.4 | **212.1** | 6.0x |
-| **OHQC-3 Encaps (`PublicKey3`)** | 2,544.8 | **441.0** | 5.8x |
-| **OHQC-3 Encaps (raw pk bytes)** | 2,623.9 | **543.0** | 4.8x |
-| **OHQC-3 Decaps (`ExpandedSecretKey3`)** | 4,083.2 | **869.1** | 4.7x |
-| **OHQC-3 DecapsFromSeed** | 5,369.7 | **1,058.2** | 5.1x |
-| **OHQC-5 KeyGen** | 2,796.0 | **382.7** | 7.3x |
-| **OHQC-5 Encaps (`PublicKey5`)** | 5,580.8 | **822.2** | 6.8x |
-| **OHQC-5 Encaps (raw pk bytes)** | 5,714.5 | **908.1** | 6.3x |
-| **OHQC-5 Decaps (`ExpandedSecretKey5`)** | 8,913.1 | **1,452.3** | 6.1x |
-| **OHQC-5 DecapsFromSeed** | 11,730.3 | **1,942.8** | 6.0x |
-| `PolyMulMod` (OHQC-1 / 3 / 5) | 351.1 / 1,052.2 / 2,427.3 | **19.6 / 57.0 / 140.3** | 17.3x–18.5x |
-| `FHT128Decode` (OHQC-1 / 3 / 5) | 43.0 / 59.8 / 96.0 | **4.4 / 6.3 / 10.2** | 9.4x–9.8x |
-| `RSDecodeCT` (OHQC-1 / 3 / 5) | 92.3 / 115.4 / 326.6 | **19.5 / 22.5 / 48.1** | 4.7x–6.8x |
-| `OrigamiPermute512` (ns/op) | 433.8 ns | **208.3 ns** | 2.1x |
+| **OHQC-1 KeyGen** | 454.0 | **103.0** | 4.4x |
+| **OHQC-1 Encaps (`PublicKey1`)** | 904.5 | **209.5** | 4.3x |
+| **OHQC-1 Encaps (raw pk bytes)** | 946.1 | **246.9** | 3.8x |
+| **OHQC-1 Decaps (`ExpandedSecretKey1`)** | 1,550.5 | **429.1** | 3.6x |
+| **OHQC-1 DecapsFromSeed** | 2,011.7 | **545.1** | 3.7x |
+| **OHQC-3 KeyGen** | 1,228.1 | **197.8** | 6.2x |
+| **OHQC-3 Encaps (`PublicKey3`)** | 2,461.2 | **414.5** | 5.9x |
+| **OHQC-3 Encaps (raw pk bytes)** | 2,539.8 | **516.6** | 4.9x |
+| **OHQC-3 Decaps (`ExpandedSecretKey3`)** | 3,998.7 | **842.5** | 4.7x |
+| **OHQC-3 DecapsFromSeed** | 5,242.1 | **1,016.4** | 5.2x |
+| **OHQC-5 KeyGen** | 2,670.5 | **340.6** | 7.8x |
+| **OHQC-5 Encaps (`PublicKey5`)** | 5,365.8 | **748.2** | 7.2x |
+| **OHQC-5 Encaps (raw pk bytes)** | 5,491.8 | **835.6** | 6.6x |
+| **OHQC-5 Decaps (`ExpandedSecretKey5`)** | 8,703.2 | **1,379.7** | 6.3x |
+| **OHQC-5 DecapsFromSeed** | 11,392.9 | **1,828.5** | 6.2x |
+| `PolyMulMod` (OHQC-1 / 3 / 5) | 351.0 / 1,053.2 / 2,427.5 | **19.5 / 56.8 / 139.9** | 17.4x–18.5x |
+| `FHT128Decode` (OHQC-1 / 3 / 5) | 45.0 / 62.3 / 100.0 | **4.4 / 6.3 / 10.2** | 9.8x–10.2x |
+| `RSDecodeCT` (OHQC-1 / 3 / 5) | 92.4 / 115.5 / 326.9 | **19.6 / 22.6 / 48.3** | 4.7x–6.8x |
+| `ScatterSupport` (OHQC-1 / 3 / 5) | 6.43 / 12.81 / 14.36 | **3.83 / 7.21 / 8.58** | 1.7x–1.8x |
+| `OrigamiPermute512` (ns/op) | 433.9 ns | **208.2 ns** | 2.1x |
 
 ### 3. Comparison with Pure-FIPS 202 Companion (everanium/hqc)
 
@@ -158,14 +160,14 @@ Single-goroutine latency in microseconds (µs/op, 0 allocs/op on pre-parsed and 
 | :--- | :--- | :--- |
 | **Ring & Code Parameters** | GF(2)[X]/(X^n - 1), n in {17,669, 35,851, 57,637}, RS[46/56/90] + Dup_m-RM(1,7) | Identical ring degrees, weights (omega, omega_r, omega_e), RS + Dup_m-RM(1,7) codes, and Model 2 DFR |
 | **Serialized Wire Sizes** | 2,241 / 4,433 B (Cat 1), 4,514 / 8,978 B (Cat 3), 7,237 / 14,421 B (Cat 5); 32 B seed & secret | Identical public-key, ciphertext, seed, coins, and shared-secret byte sizes |
-| **Decoding, Canonicality & Sampling** | LSB-first {+1, -1} FHT-128 with 8-bit syndrome tie-break; trailing-bit check on `ek_KEM` & `u`; 192-bit division-free Robert Floyd + Knuth Batcher sort + CT scatter | Identical LSB-first FHT-128 tie-breaking, trailing-bit canonicality checks, and 192-bit division-free Floyd + Knuth Batcher sampler |
+| **Decoding, Canonicality & Sampling** | LSB-first {+1, -1} FHT-128 with 8-bit syndrome tie-break; trailing-bit check on `ek_KEM` & `u`; 192-bit division-free Robert Floyd + Knuth Batcher sort + hybrid CT scatter (9/10-stage coalesced butterfly on `purego`/`arm64`; register-resident ZMM/YMM/XMM on `x86-64`) | Identical LSB-first FHT-128 tie-breaking, trailing-bit canonicality checks, and 192-bit division-free Floyd + Knuth Batcher + hybrid CT scatter |
 | **Execution Tiers & Hygiene** | `avx512`, `avx2`, `pclmul`, `arm64`, `purego`; 0 allocs/op pooled workspaces; full stack/SIMD/GPR zeroization | Identical five-tier SIMD dispatch, 0 allocs/op pooled workspaces, and stack/SIMD/GPR zeroization |
 | **Symmetric XOF / Hash Schedule** | Standalone FIPS 202 (SHA3-256, SHA3-512, and stateful single-stream SHAKE256) | `OrigamiDerive` dual-stream SHAKE256 XOR 16-round Origami-512 duplex-counter XOF/PRG |
 | **Message Pre-Conditioning** | Direct message input to concatenated RS + Dup_m-RM(1,7) encoder | `OrigamiAONT` wide-block Feistel + fold1d bijection coupling all k message bytes with `PK_digest` and `salt` |
 | **FO Re-Encryption Comparison** | Constant-time byte comparison over re-encrypted `(u', v')` | Per-decapsulation blinded dual accumulators (`OrigamiAcc` + `KeyedSHAKE256Acc`) |
 | **Wire & KAT Interoperability** | Bit-identical across `hqc` and `hqc-c` | Distinct, non-interoperable wire format and KATs (bit-identical across `ohqc` and `ohqc-c`) |
-| **i7-11700K `avx512` (Cat 1 / 3 / 5)** | KeyGen 32.3 / 70.2 / 138.6 µs; Encaps(`PublicKey`) 48.6 / 109.1 / 222.3 µs; Decaps 71.7 / 163.8 / 330.8 µs | KeyGen 42.6 / 84.5 / 152.3 µs; Encaps(`PublicKey`) 109.6 / 224.7 / 392.2 µs; Decaps 215.7 / 444.7 / 761.5 µs |
-| **Graviton4 `arm64` (Cat 1 / 3 / 5)** | KeyGen 67.2 / 146.1 / 286.7 µs; Encaps(`PublicKey`) 97.4 / 226.8 / 478.7 µs; Decaps 170.9 / 369.0 / 749.8 µs | KeyGen 106.5 / 212.1 / 382.7 µs; Encaps(`PublicKey`) 215.1 / 441.0 / 822.2 µs; Decaps 435.0 / 869.1 / 1,452.3 µs |
+| **i7-11700K `avx512` (Cat 1 / 3 / 5)** | KeyGen 31.6 / 69.2 / 131.2 µs; Encaps(`PublicKey`) 48.1 / 109.1 / 219.6 µs; Decaps 71.6 / 163.3 / 329.3 µs | KeyGen 42.7 / 84.7 / 152.6 µs; Encaps(`PublicKey`) 109.3 / 227.5 / 392.7 µs; Decaps 215.2 / 441.9 / 757.4 µs |
+| **Graviton4 `arm64` (Cat 1 / 3 / 5)** | KeyGen 64.3 / 132.4 / 248.2 µs; Encaps(`PublicKey`) 92.4 / 203.9 / 412.0 µs; Decaps 166.3 / 347.2 / 686.8 µs | KeyGen 103.0 / 197.8 / 340.6 µs; Encaps(`PublicKey`) 209.5 / 414.5 / 748.2 µs; Decaps 429.1 / 842.5 / 1,379.7 µs |
 
 ---
 

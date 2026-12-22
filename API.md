@@ -39,10 +39,10 @@ Companion C99 + Assembly + PQClean + SUPERCOP reference library: **[everanium/oh
 
 | Constant | Value | Description |
 | :--- | :---: | :--- |
-| `Version` | `"0.1.2"` | Semantic version string of `ohqc` |
+| `Version` | `"0.1.3"` | Semantic version string of `ohqc` |
 | `VersionMajor` | `0` | Major version number |
 | `VersionMinor` | `1` | Minor version number |
-| `VersionPatch` | `2` | Patch version number |
+| `VersionPatch` | `3` | Patch version number |
 | `SecretKeySeedSize` | `32` | 256-bit secret key seed size (`dk_seed`) in bytes across all parameter sets |
 | `SharedSecretSize` | `32` | 256-bit KEM shared secret size (`ss`) in bytes across all parameter sets |
 | `SaltSize` | `16` | 128-bit per-ciphertext salt size in bytes across all parameter sets |

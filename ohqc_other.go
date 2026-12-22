@@ -18,8 +18,8 @@ func dispatchOrigamiCounterXOR(state *[8]uint64, dst []byte, startCtr uint64, nB
 	origamiCounterXORBlocksPureGo(state, dst, startCtr, nBlocks)
 }
 
-func dispatchScatterSupportCT(words []uint64, wIdx []uint32, bitMask []uint64) {
-	scatterSupportCTPureGo(words, wIdx, bitMask)
+func dispatchScatterSupportCT(words []uint64, wIdx []uint32, bitMask []uint64, sc *kemScratch) {
+	scatterSupportCTPureGo(words, wIdx, bitMask, sc)
 }
 
 func dispatchPolyMulMod(out, a, b []uint64, wCount, nBits int) {
