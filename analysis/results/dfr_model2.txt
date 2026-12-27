@@ -1,16 +1,25 @@
 $ python3 analysis/run.py dfr_model2
-=== 1. Inner Dup_m-RM(1, 7) Decoder Bound & Lemma 6.2 Tie-Breaking Audit ===
-Profile   p* Exact    [n2, 8, d_i]   Prop 6.1.4 pi (1/2 ties)   Tie-Omitted Control   Model 1 DFR (Thm 6.1)
--------   --------    ------------   ------------------------   -------------------   ---------------------
-OHQC-1    0.344935    [384, 8, 192]   2^  -9.82                  2^ -10.39 (omits d_i/2)   2^-117.36
-OHQC-3    0.363566    [640, 8, 320]   2^ -13.65                  2^ -14.14 (omits d_i/2)   2^-185.61
-OHQC-5    0.374973    [640, 8, 320]   2^ -10.72                  2^ -11.15 (omits d_i/2)   2^-242.36
+=== 1. Inner Dup_m-RM(1, 7) Decoder Bound, Lemma 6.2 Tie-Breaking & Strassen Soft-Margin PMFs ===
+Profile      (w/wr,we)       p* Exact   [n2, 8, d_i]   Buckets   Prop 6.1.4 pi   Tie-Omitted Ctrl   M1 BM-RS    M1 GMD-RS
+----------   -------------   --------   ------------   -------   -------------   ----------------   ---------   ---------
+OHQC-1       (73/76,76)      0.360323   [384, 8, 192]      97     2^  -7.22       2^  -7.70          2^ -75.90   2^-118.30
+OHQC-3       (109/116,116)   0.379880   [640, 8, 320]     161     2^  -9.57       2^  -9.98          2^-116.21   2^-184.00
+OHQC-5       (141/152,152)   0.388463   [640, 8, 320]     161     2^  -7.72       2^  -8.09          2^-152.89   2^-236.45
 
-=== 2. Truncated Error Variance & Concatenated DFR: Model 1 vs Model 2 (Bitzer et al. EUROCRYPT 2026) ===
-Profile   Var(x*r2) M1->M2     Trunc Mean (M1 / M2)     Trunc Var (M1 -> M2)      Model 1 DFR   Model 2 DFR   Target Ceiling
--------   -----------------    --------------------     ----------------------    -----------   -----------   --------------
-OHQC-1    3035.4 -> 1403.3     6092.9 /  6093.1        3991.3 ->  2980.9      2^-117.36     2^-127.9      < 2^-127 (PASS)
-OHQC-3    6501.4 -> 3281.9    13030.2 / 13030.4        8292.9 ->  6539.6      2^-185.61     2^-196.4      < 2^-192 (PASS)
-OHQC-5    10787.3 -> 5736.6    21598.5 / 21598.6       13499.6 -> 10980.7      2^-242.36     2^-257.0      < 2^-256 (PASS)
+=== 2. Model 2 Correlated Error Variance & Certified Soft-Margin GMD-RS vs BM-RS DFR Bounds ===
+Profile      Var(x*r2) M1->M2    Trunc Var (M1->M2)    M2 BM-RS    GMD Forney UB   ML Disp UB    Certified DFR   Target
+----------   -----------------   -------------------   ---------   -------------   -----------   -------------   ------
+HQC-1 v5.1   3035.4 -> 1403.3    3991.3 ->  2980.9   2^-127.91   (hard-decision FIPS 207 v5.1 baseline)
+HQC-3 v5.1   6501.4 -> 3281.9    8292.9 ->  6539.6   2^-196.40   (hard-decision FIPS 207 v5.1 baseline)
+HQC-5 v5.1   10787.3 -> 5736.6   13499.6 -> 10980.7   2^-256.97   (hard-decision FIPS 207 v5.1 baseline)
+OHQC-1       3172.6 -> 1569.0    4071.4 ->  3177.8   2^ -82.29   2^ -138.53      2^ -256.94    2^ -138.53      < 2^-128 (PASS)
+OHQC-3       6795.5 -> 3679.8    8442.9 ->  6949.8   2^-122.49   2^ -204.58      2^ -293.12    2^ -204.58      < 2^-192 (PASS)
+OHQC-5       11177.9 -> 6297.6   13683.4 -> 11512.8   2^-161.53   2^ -263.31      2^ -485.77    2^ -263.31      < 2^-256 (PASS)
 
-ALL MODEL 1 AND MODEL 2 DFR INVARIANTS VERIFIED.
+=== 3. Machine-Verified Inner Top-2 Margin & Full Soft-Margin GMD-RS Coset Equivariance ===
+  OHQC-1 (RS[46,16,31], t_hard=15, 16 even GMD trials): beyond-hard 22-err rescue = 8/8, coset equivariance = 16/16 (PASS)
+  OHQC-3 (RS[56,24,33], t_hard=16, 17 even GMD trials): beyond-hard 24-err rescue = 8/8, coset equivariance = 16/16 (PASS)
+  OHQC-5 (RS[90,32,59], t_hard=29, 30 even GMD trials): beyond-hard 42-err rescue = 8/8, coset equivariance = 16/16 (PASS)
+  Inner Dup_m-RM(1,7) exhaustive 256-codeword (rx, margin) equivariance checks: 6144/6144 (including forced margin==0 ties: PASS)
+
+ALL CERTIFIED SOFT-MARGIN GMD-RS MODEL 2 DFR AND COSET-EQUIVARIANCE INVARIANTS VERIFIED.

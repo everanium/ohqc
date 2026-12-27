@@ -6,8 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"math/big"
 	"math/bits"
+	"os"
+	"os/exec"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -24,7 +28,7 @@ var raceEnabled = func() bool {
 }()
 
 func TestVersionAndConstants(t *testing.T) {
-	if Version != "0.1.3" || VersionMajor != 0 || VersionMinor != 1 || VersionPatch != 3 {
+	if Version != "0.2.0" || VersionMajor != 0 || VersionMinor != 2 || VersionPatch != 0 {
 		t.Fatalf("unexpected version %s (%d.%d.%d)", Version, VersionMajor, VersionMinor, VersionPatch)
 	}
 	if SecretKeySeedSize != 32 || SharedSecretSize != 32 || SaltSize != 16 {
@@ -38,6 +42,15 @@ func TestVersionAndConstants(t *testing.T) {
 	}
 	if OHQC5PublicKeySize != 7237 || OHQC5CiphertextSize != 14421 || OHQC5CoinsSize != 48 || OHQC5MessageSize != 32 {
 		t.Fatalf("unexpected OHQC-5 sizes")
+	}
+	if OHQC1Omega != 73 || OHQC1OmegaR != 76 || OHQC1OmegaE != 76 {
+		t.Fatalf("unexpected OHQC-1 weights: %d, %d, %d", OHQC1Omega, OHQC1OmegaR, OHQC1OmegaE)
+	}
+	if OHQC3Omega != 109 || OHQC3OmegaR != 116 || OHQC3OmegaE != 116 {
+		t.Fatalf("unexpected OHQC-3 weights: %d, %d, %d", OHQC3Omega, OHQC3OmegaR, OHQC3OmegaE)
+	}
+	if OHQC5Omega != 141 || OHQC5OmegaR != 152 || OHQC5OmegaE != 152 {
+		t.Fatalf("unexpected OHQC-5 weights: %d, %d, %d", OHQC5Omega, OHQC5OmegaR, OHQC5OmegaE)
 	}
 	for _, ps := range []ParamSet{OHQC1, OHQC3, OHQC5} {
 		if !ps.Valid() || ps.SecretKeySeedSize() != 32 || ps.SharedSecretSize() != 32 {
@@ -76,7 +89,7 @@ func TestOrigamiConstantsAndRSGeneratorsDerivation(t *testing.T) {
 		}
 	}
 
-	// Verify RS generator polynomials g(X) = prod_{j=1}^{2*delta} (X + 0x03^j)
+	// Verify RS generator polynomials g(X) = prod_(j=1..2*delta) (X + 0x03^j)
 	checkGen := func(delta int, want []byte) {
 		g := []byte{1}
 		root := byte(1)
@@ -165,31 +178,31 @@ var embeddedKEMKATs = map[ParamSet][]kemKATVector{
 			index:           0,
 			dkSeedHex:       "d848685473143a1922e2467bf1ea79144f77f7c41a666be2446875f6c455800f",
 			coinsHex:        "528d04971565572b81a75a2b783da4f5715df198763935e2409c41671b9d65b7",
-			pkSHA256:        "a9e8571bb80a49b0dde4c15adf01ecf7184f992a1e8f8f4a450a40708c33cd84",
+			pkSHA256:        "1e8956351f163644b4d0a2d0f9e1d9a5c92219a08edbb031a6638042141e5c23",
 			pkHead32Hex:     "c5604fa13dc5a08abda09155530dc7d7a3c528534760b08ea82e176670234869",
-			pkTail16Hex:     "4305516eeaae6c22992111e0ae012c13",
-			ctSHA256:        "5460d2b1e2bcac14632a4ff79b3870e71c9249e6bba0ac03b4a7166f78620438",
-			ctHead32Hex:     "6404519c04757ab6a6b0e89041b4a52317fbee4ddd4f279f3b00382586d77ac0",
+			pkTail16Hex:     "84bf6f6ade7df104dc1e15a344f74510",
+			ctSHA256:        "c597d87e1dbbc25c2e0a391233231384e03b82d6c5ef5e7cfd9c5886c14b7e89",
+			ctHead32Hex:     "0a70daf862b9d05c15d077277da33474a3e80c6dcdcd150cecf255c848bd5504",
 			ctTail16Hex:     "715df198763935e2409c41671b9d65b7",
-			ssHex:           "90044f91f1a822ed213ceb1d541b46a38bb2cd69e9e34d7b50ff0acdb934e526",
-			ssTamperUHex:    "e3e3a0d19b854bef59d3ab251b94aa76e7c5c4e86f1ebfa3f8f6883b22637616",
-			ssNonCanonUHex:  "e8bce9db3f59b23ba34b12afebedfbf7ab946e79dbf2916c8bf90bd32c7e7c60",
-			ssTamperSaltHex: "56a68ef6331c212264ae143e9d69e670c7cc67e88586e5a46ce80ba9b1c42619",
+			ssHex:           "8bf9b4c2ddb6f0747e2ddcbacdeab52fb29277f9c1915186f3a42933d160b53c",
+			ssTamperUHex:    "0b9bba759bca00260b4233efd52258ba73cd19d812d79e4faf4b793e314594a8",
+			ssNonCanonUHex:  "a62541577154e32b5c90a57a0a5514e00f799d6f82b4c8c170b5fdd9b97a5f94",
+			ssTamperSaltHex: "9d3ed2dc9d1add4e66905dd799b288ac59439de21e97b124eb39148261e5533c",
 		},
 		{
 			index:           1,
 			dkSeedHex:       "82b669728595fea794b4a217208a7bf67fd02efb24c51769d92a090d28e0c73c",
 			coinsHex:        "f91c8083291b7c2100087b1954d6a4a1d181dccd0d31d9a96abdbbb9f937e9e3",
-			pkSHA256:        "f9cc8db531a6f999e676f2d3e555c87dff01f71bc4d861bdc809530051f6076a",
+			pkSHA256:        "90a314376af6a0d898f7952a3505137cfb863bbc3ef2f03a740203c5bf9a516f",
 			pkHead32Hex:     "9b060342790f6f420d549c89ba2e6749832605312d72f14877f1c49ced727440",
-			pkTail16Hex:     "4957ef2539d3005e9126d226f861f612",
-			ctSHA256:        "b7b4ba714f537c942ef591f64ab8f518cf3ea9ca1ab433e26b595a37e6a94c01",
-			ctHead32Hex:     "869c8b563a82b1b92523cd3ca16082fe2556d6b961373f478a3a2cbcb1bd3d24",
+			pkTail16Hex:     "abc4a246414801a0d64fe6846a9ce406",
+			ctSHA256:        "1e72b0e025889bdf1f58a6525af9edc82552e90c751d065e145a0cf4be293e49",
+			ctHead32Hex:     "bbc5c38a4c23aa2adc186ec9741959089402c675390f0d998eee04a2bbfb4593",
 			ctTail16Hex:     "d181dccd0d31d9a96abdbbb9f937e9e3",
-			ssHex:           "6e6bda62a6fa8a62303d91f871f229d4fc72cf8c3625dbced1fa304580ad6d1a",
-			ssTamperUHex:    "855e6ed329977b60d48376b8216a97c9e0ab889f130996b431f6c55adc2633b5",
-			ssNonCanonUHex:  "1b319d32cdfd024081fcdd7765f70bed8b030d291213e580659b2553714bdd2e",
-			ssTamperSaltHex: "ebfb9925462dec0724b77857c7bc0e87d89ae2a9ebd6876c2b46fa4f88ec6a88",
+			ssHex:           "3d0c5cb55e621cc0049dc472ec021907db0dfc46d2ea7550af44699d5577599f",
+			ssTamperUHex:    "2652bf35f1dcfac6507ab4aa968ff57d75ada156de309b532b7767d354d4c7ed",
+			ssNonCanonUHex:  "7b70f0a560336fafe95e969ec1b1a34799a017ff8013df8f9ef967da27586599",
+			ssTamperSaltHex: "bed1006c12bb4d822b3dc3b0365a78e5bcd4d3f5005221b4654e30276426fc4b",
 		},
 	},
 	OHQC3: {
@@ -197,31 +210,31 @@ var embeddedKEMKATs = map[ParamSet][]kemKATVector{
 			index:           0,
 			dkSeedHex:       "32106fe12d3df4ecf128f30eb841f80a0ca7e24b90974d425efc8334b70beefe",
 			coinsHex:        "8241ccf3d177a33423bf79285d3b690fb87c05d88ddf973a4569fcba8c64c45a5896587a97edbbea",
-			pkSHA256:        "4300546cd19887139ae328afc96d670f1121a0e3e60d54663a62315cff82339c",
+			pkSHA256:        "e95cf9f83ca14358f92ba4c98f4a7c8032d12879cc59a104621e20dc6fdcb92e",
 			pkHead32Hex:     "eb6daa7250298987bbdab4d3f30788f552f11555121bf7fa82b1de7f28ccac10",
-			pkTail16Hex:     "13e100a7492f44e41c98c52e4e396a03",
-			ctSHA256:        "d63d6b8f57fa3c61db83c512495bab4bd84cb3700450e706f2ef24e95bc0aed5",
-			ctHead32Hex:     "471b93f90ce9c0323cc193292fcfc247e3136705a73ca2621437230fb0fc2cfc",
+			pkTail16Hex:     "fca42815e55019fa3762ea2e31c2dd00",
+			ctSHA256:        "919ca443b2efa5b3ed32d886adf450fa689ce9457b9ae26e652eba9c0b00001b",
+			ctHead32Hex:     "2e6e94aed5fea656610036fdbd2f466c36169b00aa518af7f453167efe859720",
 			ctTail16Hex:     "4569fcba8c64c45a5896587a97edbbea",
-			ssHex:           "cb49aeda49fffcb94f3e5b589c527ec33e003a0e78a65be796ea49defcf6c2e7",
-			ssTamperUHex:    "f5ced60c092a205dbc9860f83985e07c9d5061a232d1235b4b0091ef92a2943e",
-			ssNonCanonUHex:  "ebe52706c16a114e47f49940520f9d012ffc8f986d0cd994df36723718506ca1",
-			ssTamperSaltHex: "ee9f5f42ac34b632cca69bf26cefba63ba7268b9f60077cf238def6289060c1f",
+			ssHex:           "d4780a48c87be192e74f17c9ef8359b5a000020e051ba0c09801678ed9c6eb65",
+			ssTamperUHex:    "b81bbd355eff733a533e2509d7ef0457d09596f6f29ba4853a1d1b6c2b7827e0",
+			ssNonCanonUHex:  "6714eeea3f38c29a0c48660d44ea29d3fbca53fa46297616f9277f7403f6a54f",
+			ssTamperSaltHex: "359686772d289f42abdf1d042d3ca111c391ba354e365fd4ed53cb127951ea45",
 		},
 		{
 			index:           1,
 			dkSeedHex:       "c6052e1bcd00bb57fc5d695094b16ebed29be3d2cb679f53f1bf638e09bcd898",
 			coinsHex:        "77e45db87a7113bfbc20d17aa25667691fe3011d0abc7f41a751d15ff9d0d484b89a86ef99d2555b",
-			pkSHA256:        "d8304a71f24147b8d0ec5b4d7f2edc3cbcdb51c38a27bb3b051e97b875798696",
+			pkSHA256:        "db593a3733e9d6278634406e774ea0e4f3b8a5ef9773cb0c6ca8e2afbd6fb4fc",
 			pkHead32Hex:     "6238e2e12c883189507c07cf5e0f24afae302a64a5943ff1ea6e3a763e70f4e6",
-			pkTail16Hex:     "a355c7bb53356b0fc383333246718106",
-			ctSHA256:        "bb7e8d7336b5d71193e4bd605f7c235f010bbd4cbd451e66b61bbe07ee78c75e",
-			ctHead32Hex:     "477ed5544f1fd72846354a2911e52e8f0dcdda752b1c8ec317a517847eff83c5",
+			pkTail16Hex:     "000620a5a8f233f32231fcdf8c318500",
+			ctSHA256:        "f10c6e61272b1b77ff9e360a1dbc523d5d80537eb6266dc6ec30711ece335673",
+			ctHead32Hex:     "5030f1ece6d4a038825306de8df59b46ef38c3aabe99873a2423be871310791d",
 			ctTail16Hex:     "a751d15ff9d0d484b89a86ef99d2555b",
-			ssHex:           "d318dcaddc0119cc46e43f5be2f77037ccd499a427e4d8aca768ec3d72d4aadd",
-			ssTamperUHex:    "22087798bf6d64b6cf23904f0c3c4e0b4efad0dcef86c37ba7aa7833b7920082",
-			ssNonCanonUHex:  "171cf826d5600fc362a34dbfe91fa702b51b55357ca46e54827804202bb6a445",
-			ssTamperSaltHex: "100b9aaf197c94c2996d5a2948d09c4086ec4d7820c4cbfd9b153d8cf694ebcc",
+			ssHex:           "b6be0dad4df9d313f3df6988289dca1fa5bad9070536793648c78e3382bcfe65",
+			ssTamperUHex:    "e57b5b2f0b4725299ca67f74be4e16f67173f40f1d486eb73971b2f366bf6523",
+			ssNonCanonUHex:  "d7262f962b3d4e74cdbdee569e73cd420d1c2de94358865441fe3196c9d5e5f7",
+			ssTamperSaltHex: "69c4ae96a568c77d22651b90d2a721054237dbf6da6f9b6733120c2549a7ac07",
 		},
 	},
 	OHQC5: {
@@ -229,31 +242,31 @@ var embeddedKEMKATs = map[ParamSet][]kemKATVector{
 			index:           0,
 			dkSeedHex:       "738ced9be9d82c3df843fec91dddb319c02168d674078af10c9dd29ad2eb5bbe",
 			coinsHex:        "ff052b2dedd9909af2d3d004a8ff4229bbec16253fb51a5a1d7e7fd5f7e735f73bf664121e222be9536a204f089c3c0b",
-			pkSHA256:        "2515a4690bbc99dd8cef266f616d8836d0a2ac20ea1566dae6c64718832eb3e9",
+			pkSHA256:        "e39a96e81ee5da39f6c4eba4eb252242f327faa51b2d95fc135ed2811f7521da",
 			pkHead32Hex:     "5bab3efb3b2db58325e16eab8cdf732b636b61528e5e4ad12d95edf9f4264bcf",
-			pkTail16Hex:     "c0ddc5808d2edd362c06b7f3eac42f03",
-			ctSHA256:        "0f20a9a26583925da949c6e57924a37bf6b62b60211c1979a4d8be6a3dc77ae2",
-			ctHead32Hex:     "bbc548a3cef5947d678a4b661b1c5651d7ad5f506480a54a9481192b2f9c1fdb",
+			pkTail16Hex:     "c42d1432536e72a6ea209dc52de18c18",
+			ctSHA256:        "11b27d073e164cc3934fe62f9168aef0a4b8deb70b3f44a6178e3df8fb26bc09",
+			ctHead32Hex:     "60d37272695a7cacb21eb4fa13313639e5b3da0b97407006de58bfbb7d058c99",
 			ctTail16Hex:     "3bf664121e222be9536a204f089c3c0b",
-			ssHex:           "e19ee91a39a8dc46991ac9a78b5d938acbf24939c92ec8488af722ab3921ab8e",
-			ssTamperUHex:    "e91fef2ea34364807b9cfc49d390a391d4d70563d331bc2022fb2d12afc0e627",
-			ssNonCanonUHex:  "7c60bbdb5896165d8e4bb5472f2702581076e4d831a8604ad579c64d8376ec44",
-			ssTamperSaltHex: "de5ebcbb980927e4062f7b12c320f7fee2248c4cce9d44301018aa24748c6b52",
+			ssHex:           "65245ecf4f10fc41b75142d81190319f50271a0aef67ca2d6fa3f51d25e2913a",
+			ssTamperUHex:    "60015cc3bf8d589116880482b422a90dd2b4d6da38768f4de384d9c6fee36897",
+			ssNonCanonUHex:  "3cf6103cc68b461251ef542640df41164fbb8defe4e1d34cbfae90db845932a9",
+			ssTamperSaltHex: "c47a0bc642836a2ffaa5e1f450be0695bf71297341f6c540f1e6268d1327f7ea",
 		},
 		{
 			index:           1,
 			dkSeedHex:       "47b3e3994927cee515d9353273575ad25642552e79d5ad4ba038be5b6499b110",
 			coinsHex:        "b5f6a395571d4d7c7ecfd2b10b24169364d8491ad32e7857cf63314d0116ac074fe9511eabf42c472edb21d50321c4f8",
-			pkSHA256:        "52bad2b79458427f8f250a9325731e14834d9c8af75ba9f032edaeacabddc036",
+			pkSHA256:        "f85888b16fead7c75548dc4694d3f8268e13acb43ec074615bbf4cb891066d86",
 			pkHead32Hex:     "b12454ea0d40d816c91f8e525bfe73351adb8a7c16b5e56534571d7196a7dc84",
-			pkTail16Hex:     "8006b7ccaaa53a2f9f526b2438a6ec03",
-			ctSHA256:        "ee6b1252e43fe801847dd25a1b2d18acd5b334668aaf1b869f587c990fb994cb",
-			ctHead32Hex:     "dcafc71efca466050c93b95df5a0db1433bacaebbc1539fb3504d05672580984",
+			pkTail16Hex:     "4623ae50c1c934378d0991f2df16de0f",
+			ctSHA256:        "821a00d12407f328737ff87968ff487d78be47a14385ce0aae452f4f89618dad",
+			ctHead32Hex:     "9c36ac0873bbe2eebd839fb8f16f39126a3f95286d328a05570141348d3a5684",
 			ctTail16Hex:     "4fe9511eabf42c472edb21d50321c4f8",
-			ssHex:           "883a8853a4fd08809e2c2249cde614777c76638a516e36f94b682230c266d089",
-			ssTamperUHex:    "5515eedb1df86ae26f6bdb9bee9b740818b5fb6a338ed92475b89f2beae81400",
-			ssNonCanonUHex:  "977bd17b87adc9c7f06f12eaaa52e3c8fffc2d00f8b0687c4676a9f6293b44d2",
-			ssTamperSaltHex: "3f0bc12eae25d33fc6d8401e673cfc7a968e91b43b197e73bb9dfbcee1b4a22c",
+			ssHex:           "388e2bbb902352ccf8ffb1b0904657cb6926655163f1bb8db18012dcf5148826",
+			ssTamperUHex:    "c5b97ab24e8da8574370ca2f7640d259b14d99629b749b58edbc7ad55cb19dcd",
+			ssNonCanonUHex:  "c13670a71e8390937839895f5c3fb1c14ceb08dbd4ed739ecf521b2117d21346",
+			ssTamperSaltHex: "10c3eb00d8535062c9c1021464e2ad0ef5cafabdab8c92aac5915fec2aa70be0",
 		},
 	},
 }
@@ -1344,11 +1357,40 @@ func BenchmarkFHT128Decode(b *testing.B) {
 			cw := make([]byte, spec.n1)
 			vWords := make([]uint64, spec.vWords)
 			rx := make([]byte, spec.n1)
+			margins := make([]uint16, spec.n1)
 			encodeRSRMIntoWords(vWords, msg, spec, cw)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				dispatchFHT128Decode(rx, vWords, spec.n1, spec.mDup)
+				dispatchFHT128Decode(rx, margins, vWords, spec.n1, spec.mDup)
+			}
+		})
+	}
+}
+
+func BenchmarkGMDRSDecodeCT(b *testing.B) {
+	for _, spec := range []*paramSpec{&specOHQC1, &specOHQC3, &specOHQC5} {
+		spec := spec
+		b.Run(spec.name, func(b *testing.B) {
+			msg := make([]byte, spec.k)
+			cw := make([]byte, spec.n1)
+			vWords := make([]uint64, spec.vWords)
+			rx := make([]byte, spec.n1)
+			margins := make([]uint16, spec.n1)
+			dec := make([]byte, spec.k)
+			for i := range msg {
+				msg[i] = byte(i + 1)
+			}
+			encodeRSRMIntoWords(vWords, msg, spec, cw)
+			vWords[0] ^= 0x0000FFFFFFFFFFFF
+			vWords[spec.mDup*2*(spec.n1/2)] ^= 0x00FFFFFFFFFFFFFF
+			dispatchFHT128Decode(rx, margins, vWords, spec.n1, spec.mDup)
+			sc := acquireKEMScratch()
+			defer releaseKEMScratch(sc, spec)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				_ = dispatchGMDRSDecodeCT(dec, rx, margins, vWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, sc)
 			}
 		})
 	}
@@ -1417,6 +1459,7 @@ func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
 
 	for _, mDup := range []int{2, 3, 5, 7} {
 		var errPatterns [][]uint64
+		var expectZeroMargin []bool
 
 		// 1. Forced exact two-way ties (and val == 0 antipodal ties when mDup is even)
 		// taking half of the support bits of c_delta across the mDup repetitions.
@@ -1452,6 +1495,7 @@ func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
 				e[idx/64] |= uint64(1) << uint(idx%64)
 			}
 			errPatterns = append(errPatterns, e)
+			expectZeroMargin = append(expectZeroMargin, delta != 0x80)
 		}
 
 		// 2. High-noise pseudo-random patterns (exercising multi-way ties and all 128 Walsh lanes).
@@ -1477,11 +1521,14 @@ func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
 				e[w] = m
 			}
 			errPatterns = append(errPatterns, e)
+			expectZeroMargin = append(expectZeroMargin, false)
 		}
 
 		vWords := make([]uint64, 256*2*mDup)
 		rxRef := make([]byte, 256)
 		rxGot := make([]byte, 256)
+		marginsRef := make([]uint16, 256)
+		marginsGot := make([]uint16, 256)
 
 		for eIdx, e := range errPatterns {
 			for b := 0; b < 256; b++ {
@@ -1495,19 +1542,32 @@ func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
 			if err := SetTier("purego"); err != nil {
 				t.Fatalf("SetTier(purego): %v", err)
 			}
-			dispatchFHT128Decode(rxRef, vWords, 256, mDup)
+			dispatchFHT128Decode(rxRef, marginsRef, vWords, 256, mDup)
 
-			// Verify exact coset equivariance: Decode(c_b ^ e) == b ^ Decode(e) for all b in 0..255.
+			// Forced non-antipodal two-way tie patterns must produce margin == 0.
+			if expectZeroMargin[eIdx] && marginsRef[0] != 0 {
+				t.Fatalf("mDup=%d forced-tie pattern=%d expected margin 0, got %d", mDup, eIdx, marginsRef[0])
+			}
+
+			// Verify exact coset equivariance of rx AND exact coset invariance of soft margins
+			// across all 256 codewords b in 0..255:
+			//   Decode(c_b ^ e) == b ^ Decode(e)
+			//   Margin(c_b ^ e) == Margin(e)
 			d0 := rxRef[0]
+			m0 := marginsRef[0]
 			for b := 0; b < 256; b++ {
 				want := byte(b) ^ d0
 				if rxRef[b] != want {
-					t.Fatalf("mDup=%d pattern=%d b=%#02x: coset equivariance violated: got %#02x, want %#02x (d0=%#02x)",
+					t.Fatalf("mDup=%d pattern=%d b=%#02x: rx coset equivariance violated: got %#02x, want %#02x (d0=%#02x)",
 						mDup, eIdx, b, rxRef[b], want, d0)
+				}
+				if marginsRef[b] != m0 {
+					t.Fatalf("mDup=%d pattern=%d b=%#02x: margin coset invariance violated: got %d, want %d",
+						mDup, eIdx, b, marginsRef[b], m0)
 				}
 			}
 
-			// Verify bit-for-bit parity across every available SIMD tier.
+			// Verify bit-for-bit parity of BOTH rxOut and marginsOut across every available SIMD tier.
 			for _, tier := range tiers {
 				if tier == "purego" {
 					continue
@@ -1516,13 +1576,12 @@ func TestFHT128SyndromeTieBreakCosetEquivarianceAndTierParity(t *testing.T) {
 					t.Fatalf("SetTier(%s): %v", tier, err)
 				}
 				clear(rxGot)
-				dispatchFHT128Decode(rxGot, vWords, 256, mDup)
-				if !bytes.Equal(rxGot, rxRef) {
-					for b := 0; b < 256; b++ {
-						if rxGot[b] != rxRef[b] {
-							t.Fatalf("mDup=%d pattern=%d tier=%s b=%#02x: mismatch got %#02x, purego %#02x",
-								mDup, eIdx, tier, b, rxGot[b], rxRef[b])
-						}
+				clear(marginsGot)
+				dispatchFHT128Decode(rxGot, marginsGot, vWords, 256, mDup)
+				for b := 0; b < 256; b++ {
+					if rxGot[b] != rxRef[b] || marginsGot[b] != marginsRef[b] {
+						t.Fatalf("mDup=%d pattern=%d tier=%s b=%#02x: mismatch got (rx=%#02x, margin=%d), purego (rx=%#02x, margin=%d)",
+							mDup, eIdx, tier, b, rxGot[b], marginsGot[b], rxRef[b], marginsRef[b])
 					}
 				}
 			}
@@ -1622,9 +1681,9 @@ func TestScatterSupportButterflyParityAndBoundaries(t *testing.T) {
 		wCount int
 		omegas []int
 	}{
-		{17669, 277, []int{66, 67, 75, 76}},
-		{35851, 561, []int{100, 101, 114}},
-		{57637, 901, []int{131, 132, 149, 150, 256, 260}},
+		{17669, 277, []int{66, 67, 73, 75, 76}},
+		{35851, 561, []int{100, 101, 109, 114, 116}},
+		{57637, 901, []int{131, 132, 141, 149, 150, 152, 256, 260}},
 	}
 	for trial := 0; trial < 500; trial++ {
 		d := dims[trial%len(dims)]
@@ -1760,5 +1819,596 @@ func TestPureGoKernelAndTierBranches(t *testing.T) {
 		if err := SetTier(unsupported); err == nil {
 			t.Fatalf("expected error for unsupported tier %q", unsupported)
 		}
+	}
+}
+
+func TestFloyd320AndSWARPopcntCT(t *testing.T) {
+	// 1. Exhaustive edge & random checks on popcnt64CT vs bits.OnesCount64.
+	for b := uint(0); b < 64; b++ {
+		if got := popcnt64CT(uint64(1) << b); got != 1 {
+			t.Fatalf("popcnt64CT(1<<%d) = %d, want 1", b, got)
+		}
+		if got := popcnt64CT(^(uint64(1) << b)); got != 63 {
+			t.Fatalf("popcnt64CT(^(1<<%d)) = %d, want 63", b, got)
+		}
+	}
+	if popcnt64CT(0) != 0 || popcnt64CT(^uint64(0)) != 64 {
+		t.Fatal("popcnt64CT(0 / ^0) failed")
+	}
+	rng := uint64(0x9E3779B97F4A7C15)
+	for i := 0; i < 4096; i++ {
+		rng ^= rng << 13
+		rng ^= rng >> 7
+		rng ^= rng << 17
+		want := uint32(bits.OnesCount64(rng))
+		if got := popcnt64CT(rng); got != want {
+			t.Fatalf("popcnt64CT(%#016x) = %d, want %d", rng, got, want)
+		}
+	}
+
+	// 2. Exact math/big verification of multiplyHigh320: floor(u320 * m / 2^320).
+	checkMul320 := func(u [5]uint64, m uint64) {
+		t.Helper()
+		uBig := new(big.Int)
+		for i := 4; i >= 0; i-- {
+			uBig.Lsh(uBig, 64)
+			uBig.Or(uBig, new(big.Int).SetUint64(u[i]))
+		}
+		prod := new(big.Int).Mul(uBig, new(big.Int).SetUint64(m))
+		prod.Rsh(prod, 320)
+		want := prod.Uint64()
+		var raw [40]byte
+		for i := 0; i < 5; i++ {
+			binary.LittleEndian.PutUint64(raw[i*8:i*8+8], u[i])
+		}
+		got := multiplyHigh320(raw[:], m)
+		if got != want {
+			t.Fatalf("multiplyHigh320(%#x, m=%d) = %d, want %d", u, m, got, want)
+		}
+	}
+
+	for _, m := range []uint64{0, 1, 2, 17597, 17669, 35851, 57637, ^uint64(0)} {
+		checkMul320([5]uint64{0, 0, 0, 0, 0}, m)
+		checkMul320([5]uint64{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}, m)
+		checkMul320([5]uint64{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), 0}, m)
+		checkMul320([5]uint64{1, ^uint64(0), ^uint64(0), ^uint64(0), 0x7FFFFFFFFFFFFFFF}, m)
+	}
+	for i := 0; i < 1024; i++ {
+		var u [5]uint64
+		for j := 0; j < 5; j++ {
+			rng ^= rng << 13
+			rng ^= rng >> 7
+			rng ^= rng << 17
+			u[j] = rng
+		}
+		rng ^= rng << 13
+		rng ^= rng >> 7
+		rng ^= rng << 17
+		m := (rng % 57638) + 1
+		checkMul320(u, m)
+	}
+}
+
+// flipNearTieRMBlock corrupts an mDup-repeated RM(1,7) block toward a distinct
+// partner byte c_(orig ^ partner) by flipping ceil((64*mDup)/2) + extra bits of
+// the difference support so the block decodes to orig ^ partner with small margin.
+func flipNearTieRMBlock(blockWords []uint64, mDup int, partner byte, extra int) {
+	d0, d1 := rm17EncodeByteCT(partner)
+	var supp []int
+	for rep := 0; rep < mDup; rep++ {
+		for bit := 0; bit < 64; bit++ {
+			if (d0>>uint(bit))&1 != 0 {
+				supp = append(supp, rep*128+bit)
+			}
+		}
+		for bit := 0; bit < 64; bit++ {
+			if (d1>>uint(bit))&1 != 0 {
+				supp = append(supp, rep*128+64+bit)
+			}
+		}
+	}
+	need := len(supp)/2 + 1 + extra
+	if need > len(supp) {
+		need = len(supp)
+	}
+	for _, idx := range supp[:need] {
+		blockWords[idx/64] ^= uint64(1) << uint(idx%64)
+	}
+}
+
+func TestGMDRSBeyondHardRadiusRescueAcrossTiers(t *testing.T) {
+	origTier := Tier()
+	defer func() { _ = SetTier(origTier) }()
+
+	suites := []struct {
+		spec      *paramSpec
+		errCounts []int
+	}{
+		{&specOHQC1, []int{16, 20, 24, 28, 30}},
+		{&specOHQC3, []int{17, 22, 26, 30, 32}},
+		{&specOHQC5, []int{30, 36, 44, 52, 58}},
+	}
+
+	tiers := AvailableTiers()
+	for _, su := range suites {
+		spec := su.spec
+		msg := make([]byte, spec.k)
+		for i := range msg {
+			msg[i] = byte(0x27 + i*13)
+		}
+
+		for _, nErr := range su.errCounts {
+			cw := make([]byte, spec.n1)
+			wWords := make([]uint64, spec.vWords)
+			encodeRSRMIntoWords(wWords, msg, spec, cw)
+
+			// Corrupt nErr > delta blocks with low-margin near-tie RM errors while leaving
+			// the remaining n1 - nErr blocks clean (high margin = 64*mDup).
+			for e := 0; e < nErr; e++ {
+				sym := (e * 7) % spec.n1
+				// Ensure distinct symbol indices: use deterministic step coprime to n1.
+				switch spec.n1 {
+				case 46:
+					sym = (e * 5) % 46
+				case 56:
+					sym = (e * 3) % 56
+				case 90:
+					sym = (e * 7) % 90
+				}
+				partner := byte(1 + (e % 254))
+				base := sym * 2 * spec.mDup
+				flipNearTieRMBlock(wWords[base:base+2*spec.mDup], spec.mDup, partner, e%3)
+			}
+
+			rxRef := make([]byte, spec.n1)
+			marginsRef := make([]uint16, spec.n1)
+			if err := SetTier("purego"); err != nil {
+				t.Fatalf("SetTier(purego): %v", err)
+			}
+			dispatchFHT128Decode(rxRef, marginsRef, wWords, spec.n1, spec.mDup)
+
+			// Verify that hard-decision RS actually sees nErr > delta symbol errors and fails!
+			actualSymErrs := 0
+			for u := 0; u < spec.n1; u++ {
+				if rxRef[u] != cw[u] {
+					actualSymErrs++
+				}
+			}
+			if actualSymErrs != nErr {
+				t.Fatalf("%s nErr=%d: expected %d corrupted FHT symbols, got %d", spec.name, nErr, nErr, actualSymErrs)
+			}
+			hardDec := make([]byte, spec.k)
+			if hardOk := dispatchRSDecodeCT(hardDec, rxRef, spec.n1, spec.k, spec.delta); hardOk != 0 && bytes.Equal(hardDec, msg) {
+				t.Fatalf("%s nErr=%d (> delta=%d): hard-decision RS unexpectedly recovered msg", spec.name, nErr, spec.delta)
+			}
+
+			// Verify Soft-Margin GMD-RS rescues the exact message across every available tier!
+			for _, tier := range tiers {
+				if err := SetTier(tier); err != nil {
+					t.Fatalf("SetTier(%s): %v", tier, err)
+				}
+				rx := make([]byte, spec.n1)
+				margins := make([]uint16, spec.n1)
+				dispatchFHT128Decode(rx, margins, wWords, spec.n1, spec.mDup)
+				if !bytes.Equal(rx, rxRef) {
+					t.Fatalf("[%s] %s nErr=%d FHT rx mismatch vs purego", tier, spec.name, nErr)
+				}
+				for u := 0; u < spec.n1; u++ {
+					if margins[u] != marginsRef[u] {
+						t.Fatalf("[%s] %s nErr=%d FHT margin[%d] mismatch: got %d, want %d", tier, spec.name, nErr, u, margins[u], marginsRef[u])
+					}
+				}
+				dec := make([]byte, spec.k)
+				ok := dispatchGMDRSDecodeCT(dec, rx, margins, wWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, nil)
+				if ok != 1 || !bytes.Equal(dec, msg) {
+					t.Fatalf("[%s] %s nErr=%d: GMD-RS failed to rescue message (ok=%d, got=%x, want=%x)",
+						tier, spec.name, nErr, ok, dec, msg)
+				}
+			}
+		}
+	}
+}
+
+func TestGMDRSHighErasureInterpolationAndMiscorrectionImmunity(t *testing.T) {
+	origTier := Tier()
+	defer func() { _ = SetTier(origTier) }()
+
+	tiers := AvailableTiers()
+	for _, spec := range []*paramSpec{&specOHQC1, &specOHQC3, &specOHQC5} {
+		msg := make([]byte, spec.k)
+		for i := range msg {
+			msg[i] = byte(0x91 + i*17)
+		}
+		twoD := 2 * spec.delta
+
+		// Case A: Pure-erasure s = twoD (30, 32, 58) interpolation where 2*delta blocks
+		// have exact Walsh peak ties (margin == 0) and wrong hard decisions, while the
+		// remaining k blocks are clean. Only s == twoD can recover msg!
+		cw := make([]byte, spec.n1)
+		wWords := make([]uint64, spec.vWords)
+		encodeRSRMIntoWords(wWords, msg, spec, cw)
+		for e := 0; e < twoD; e++ {
+			sym := (e * 3) % spec.n1
+			if spec.n1 == 56 {
+				sym = (e * 5) % 56
+			} else if spec.n1 == 90 {
+				sym = (e * 7) % 90
+			}
+			base := sym * 2 * spec.mDup
+			// Flip enough bits toward partner 0xFF (antipodal complement, support 128*mDup) so rx flips with low margin 2.
+			flipNearTieRMBlock(wWords[base:base+2*spec.mDup], spec.mDup, 0xFF, 0)
+		}
+		for _, tier := range tiers {
+			if err := SetTier(tier); err != nil {
+				t.Fatalf("SetTier(%s): %v", tier, err)
+			}
+			rx := make([]byte, spec.n1)
+			margins := make([]uint16, spec.n1)
+			dec := make([]byte, spec.k)
+			dispatchFHT128Decode(rx, margins, wWords, spec.n1, spec.mDup)
+			ok := dispatchGMDRSDecodeCT(dec, rx, margins, wWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, nil)
+			if ok != 1 || !bytes.Equal(dec, msg) {
+				t.Fatalf("[%s] %s pure-erasure s=twoD=%d failed (ok=%d)", tier, spec.name, twoD, ok)
+			}
+		}
+
+		// Case B: Miscorrection immunity via concatenated Hamming distance d_H(w, Encode(mp^(s))).
+		// Construct a word where:
+		//  - 1 block (symbol 0) is strongly flipped to a valid RM codeword c_(cw[0] ^ 0x55) (maximal margin 64*mDup!),
+		//    so symbol 0 sorts into the TOP-k1 highest-margin retained set at s = twoD!
+		//  - twoD other blocks (symbols 1..twoD) have moderate noise that does NOT flip their RM peak (0 symbol errors,
+		//    lower margin < 64*mDup), so symbols 1..twoD are the ones erased at s = twoD!
+		// At s = 0 (1 RS symbol error <= delta), BM decodes to the TRUE message `msg` (distance ~ 128*mDup + small noise).
+		// At s = twoD, erasing symbols 1..twoD interpolates a valid-RS FALSE message `m_false != msg` through corrupted symbol 0!
+		// Concatenated Hamming distance d_H(w, Encode(mp^(s))) MUST select `msg` and reject `m_false` across every tier!
+		encodeRSRMIntoWords(wWords, msg, spec, cw)
+		// Strongly flip symbol 0 to exact RM codeword cw[0] ^ 0x55 (distance 64*mDup, margin remains max = 64*mDup!):
+		p0, p1 := rm17EncodeByteCT(0x55)
+		for rep := 0; rep < spec.mDup; rep++ {
+			wWords[2*rep] ^= p0
+			wWords[2*rep+1] ^= p1
+		}
+		// Add 6 bits of noise to symbols 1..twoD so their margins drop below 64*mDup without changing their hard decision:
+		for sym := 1; sym <= twoD; sym++ {
+			base := sym * 2 * spec.mDup
+			wWords[base] ^= 0x3F
+		}
+
+		for _, tier := range tiers {
+			if err := SetTier(tier); err != nil {
+				t.Fatalf("SetTier(%s): %v", tier, err)
+			}
+			rx := make([]byte, spec.n1)
+			margins := make([]uint16, spec.n1)
+			dec := make([]byte, spec.k)
+			dispatchFHT128Decode(rx, margins, wWords, spec.n1, spec.mDup)
+			if rx[0] != (cw[0] ^ 0x55) {
+				t.Fatalf("[%s] %s expected symbol 0 hard error", tier, spec.name)
+			}
+			ok := dispatchGMDRSDecodeCT(dec, rx, margins, wWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, nil)
+			if ok != 1 || !bytes.Equal(dec, msg) {
+				t.Fatalf("[%s] %s miscorrection immunity failed (ok=%d, got=%x, want=%x)", tier, spec.name, ok, dec, msg)
+			}
+		}
+	}
+}
+
+func TestGMDRSCosetEquivarianceDifferentialAcrossTiers(t *testing.T) {
+	origTier := Tier()
+	defer func() { _ = SetTier(origTier) }()
+
+	tiers := AvailableTiers()
+	rng := uint64(0x6A09E667F3BCC908)
+	nextU64 := func() uint64 {
+		rng ^= rng << 13
+		rng ^= rng >> 7
+		rng ^= rng << 17
+		return rng
+	}
+
+	numPatterns := 18
+	if raceEnabled {
+		numPatterns = 6
+	}
+
+	for _, spec := range []*paramSpec{&specOHQC1, &specOHQC3, &specOHQC5} {
+		zeroMsg := make([]byte, spec.k)
+		zeroCW := make([]byte, spec.n1)
+		zeroWords := make([]uint64, spec.vWords)
+		encodeRSRMIntoWords(zeroWords, zeroMsg, spec, zeroCW)
+
+		for pat := 0; pat < numPatterns; pat++ {
+			eWords := make([]uint64, spec.vWords)
+
+			switch pat % 3 {
+			case 0:
+				// Regime 0: Beyond-hard-radius rescue + forced margin==0 Walsh peak ties on multiple blocks.
+				nTies := spec.delta + 4 + (pat % 6)
+				for j := 0; j < nTies && j < spec.n1; j++ {
+					sym := (j*7 + pat) % spec.n1
+					partner := byte(1 + ((j*19 + pat) % 254))
+					d0, d1 := rm17EncodeByteCT(partner)
+					var supp []int
+					for rep := 0; rep < spec.mDup; rep++ {
+						for bit := 0; bit < 64; bit++ {
+							if (d0>>uint(bit))&1 != 0 {
+								supp = append(supp, rep*128+bit)
+							}
+						}
+						for bit := 0; bit < 64; bit++ {
+							if (d1>>uint(bit))&1 != 0 {
+								supp = append(supp, rep*128+64+bit)
+							}
+						}
+					}
+					// Exact half-support produces margin == 0 ties; half+1 flips peak with margin == 2.
+					take := len(supp) / 2
+					if j%2 == 1 {
+						take++
+					}
+					for _, idx := range supp[:take] {
+						eWords[sym*2*spec.mDup+idx/64] |= uint64(1) << uint(idx%64)
+					}
+				}
+			case 1:
+				// Regime 1: Dense adversarial noise beyond unique decoding radius (exercising multi-way ties,
+				// zero-correlation Walsh lanes, trial failures, and tie-breaking).
+				for w := range eWords {
+					r0 := nextU64()
+					r1 := nextU64()
+					if pat%2 == 0 {
+						eWords[w] = r0 & r1
+					} else {
+						eWords[w] = r0 ^ (r1 & nextU64())
+					}
+				}
+			default:
+				// Regime 2: Clustered high-weight block corruptions around twoD erasures + light background bit flips.
+				for sym := 0; sym < spec.n1; sym++ {
+					base := sym * 2 * spec.mDup
+					if sym < 2*spec.delta-(pat%5) {
+						partner := byte(0x01 + ((sym*29 + pat) & 0xFE))
+						flipNearTieRMBlock(eWords[base:base+2*spec.mDup], spec.mDup, partner, sym%2)
+					} else {
+						bit := int(nextU64() % uint64(128*spec.mDup))
+						eWords[base+bit/64] ^= uint64(1) << uint(bit%64)
+					}
+				}
+			}
+
+			// Decode noise alone: (ok0, dec0) = Decode_GMD(eWords)
+			if err := SetTier("purego"); err != nil {
+				t.Fatalf("SetTier(purego): %v", err)
+			}
+			rx0 := make([]byte, spec.n1)
+			mg0 := make([]uint16, spec.n1)
+			dec0 := make([]byte, spec.k)
+			dispatchFHT128Decode(rx0, mg0, eWords, spec.n1, spec.mDup)
+			ok0 := dispatchGMDRSDecodeCT(dec0, rx0, mg0, eWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, nil)
+
+			// Pick a non-trivial random message m and form w = Encode(m) ^ eWords.
+			msg := make([]byte, spec.k)
+			for i := range msg {
+				msg[i] = byte(nextU64())
+			}
+			cw := make([]byte, spec.n1)
+			wWords := make([]uint64, spec.vWords)
+			encodeRSRMIntoWords(wWords, msg, spec, cw)
+			for i := range wWords {
+				wWords[i] ^= eWords[i]
+			}
+
+			// Verify across EVERY tier:
+			//   1) rx(Encode(m) ^ e') == RS(m) ^ rx(e')
+			//   2) margin(Encode(m) ^ e') == margin(e')
+			//   3) ok(Encode(m) ^ e') == ok(e')
+			//   4) When ok0 == 1: Decode_GMD(Encode(m) ^ e') == m ^ Decode_GMD(e')
+			//      When ok0 == 0: Decode_GMD(Encode(m) ^ e') == 0 (since bestMsg stays zeroed!)
+			wantDec := make([]byte, spec.k)
+			if ok0 == 1 {
+				for i := 0; i < spec.k; i++ {
+					wantDec[i] = msg[i] ^ dec0[i]
+				}
+			}
+
+			for _, tier := range tiers {
+				if err := SetTier(tier); err != nil {
+					t.Fatalf("SetTier(%s): %v", tier, err)
+				}
+				rx := make([]byte, spec.n1)
+				mg := make([]uint16, spec.n1)
+				dec := make([]byte, spec.k)
+				dispatchFHT128Decode(rx, mg, wWords, spec.n1, spec.mDup)
+				for u := 0; u < spec.n1; u++ {
+					if rx[u] != (cw[u] ^ rx0[u]) {
+						t.Fatalf("[%s] %s pat=%d sym=%d: FHT rx coset equivariance violated: got %#02x, want %#02x",
+							tier, spec.name, pat, u, rx[u], cw[u]^rx0[u])
+					}
+					if mg[u] != mg0[u] {
+						t.Fatalf("[%s] %s pat=%d sym=%d: FHT margin coset invariance violated: got %d, want %d",
+							tier, spec.name, pat, u, mg[u], mg0[u])
+					}
+				}
+				ok := dispatchGMDRSDecodeCT(dec, rx, mg, wWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, nil)
+				if ok != ok0 {
+					t.Fatalf("[%s] %s pat=%d: GMD-RS ok coset invariance violated: got %d, want %d",
+						tier, spec.name, pat, ok, ok0)
+				}
+				if !bytes.Equal(dec, wantDec) {
+					t.Fatalf("[%s] %s pat=%d (ok=%d): GMD-RS coset equivariance violated:\n got: %x\nwant: %x",
+						tier, spec.name, pat, ok, dec, wantDec)
+				}
+			}
+		}
+	}
+}
+
+func TestFHT128LargeMDupFallbackParity(t *testing.T) {
+	orig := Tier()
+	defer func() { _ = SetTier(orig) }()
+
+	const (
+		n1   = 4
+		mDup = 64
+	)
+	vWords := make([]uint64, 2*n1*mDup)
+	syms := [n1]byte{0x00, 0x5A, 0xA5, 0xFF}
+	for u := 0; u < n1; u++ {
+		w0, w1 := rm17EncodeByteCT(syms[u])
+		for rep := 0; rep < mDup; rep++ {
+			off := 2 * (u*mDup + rep)
+			vWords[off] = w0
+			vWords[off+1] = w1
+		}
+	}
+	vWords[0] ^= 0x0000FFFF0000FFFF
+
+	if err := SetTier("purego"); err != nil {
+		t.Fatalf("SetTier(purego): %v", err)
+	}
+	var wantRX [n1]byte
+	var wantMargins [n1]uint16
+	dispatchFHT128Decode(wantRX[:], wantMargins[:], vWords, n1, mDup)
+	if wantRX != syms {
+		t.Fatalf("purego mDup=64 decoded %x, want %x", wantRX, syms)
+	}
+
+	for _, tier := range AvailableTiers() {
+		if err := SetTier(tier); err != nil {
+			t.Fatalf("SetTier(%s): %v", tier, err)
+		}
+		var gotRX [n1]byte
+		var gotMargins [n1]uint16
+		dispatchFHT128Decode(gotRX[:], gotMargins[:], vWords, n1, mDup)
+		if gotRX != wantRX || gotMargins != wantMargins {
+			t.Fatalf("[%s] mDup=64 fallback mismatch: got (%x, %v), want (%x, %v)",
+				tier, gotRX, gotMargins, wantRX, wantMargins)
+		}
+	}
+}
+
+func computeAVX2ParityTranscriptDigest(t *testing.T) string {
+	t.Helper()
+	h := sha256.New()
+	var seed [32]byte
+	for i := range seed {
+		seed[i] = byte(0x31 + i*7)
+	}
+	for idx, ps := range []ParamSet{OHQC1, OHQC3, OHQC5} {
+		seed[0] ^= byte(idx + 1)
+		pk, dk, err := KeyGenDerand(ps, seed[:])
+		if err != nil {
+			t.Fatalf("KeyGenDerand(%v): %v", ps, err)
+		}
+		coins := make([]byte, ps.CoinsSize())
+		for i := range coins {
+			coins[i] = byte(0xA5 ^ (i * 13))
+		}
+		ct, ssEnc, err := EncapsDerand(ps, pk, coins)
+		if err != nil {
+			t.Fatalf("EncapsDerand(%v): %v", ps, err)
+		}
+		ssDec, err := DecapsFromSeed(ps, dk, ct)
+		if err != nil || !bytes.Equal(ssDec, ssEnc) {
+			t.Fatalf("DecapsFromSeed(%v) failed: err=%v", ps, err)
+		}
+		h.Write(pk)
+		h.Write(ct)
+		h.Write(ssDec)
+	}
+
+	// Beyond-hard-radius Soft-Margin GMD-RS rescue trials across OHQC-1, OHQC-3, OHQC-5
+	for _, tc := range []struct {
+		spec       *paramSpec
+		rescueErrs int
+	}{
+		{&specOHQC1, 20},
+		{&specOHQC3, 22},
+		{&specOHQC5, 38},
+	} {
+		spec := tc.spec
+		msg := make([]byte, spec.k)
+		for i := range msg {
+			msg[i] = byte(0x5C + i*11)
+		}
+		cw := make([]byte, spec.n1)
+		wWords := make([]uint64, spec.vWords)
+		encodeRSRMIntoWords(wWords, msg, spec, cw)
+		// Corrupt rescueErrs > delta blocks just past half distance (low margin), leaving remaining blocks clean
+		p0, p1 := rm17EncodeByteCT(0x01)
+		nFlip := (64 * spec.mDup) / 2 + 2
+		for blk := 0; blk < tc.rescueErrs; blk++ {
+			flipped := 0
+			base := blk * 2 * spec.mDup
+			for rep := 0; rep < spec.mDup && flipped < nFlip; rep++ {
+				for bit := 0; bit < 64 && flipped < nFlip; bit++ {
+					if (p0>>uint(bit))&1 != 0 {
+						wWords[base+2*rep] ^= uint64(1) << uint(bit)
+						flipped++
+					}
+				}
+				for bit := 0; bit < 64 && flipped < nFlip; bit++ {
+					if (p1>>uint(bit))&1 != 0 {
+						wWords[base+2*rep+1] ^= uint64(1) << uint(bit)
+						flipped++
+					}
+				}
+			}
+		}
+		rx := make([]byte, spec.n1)
+		margins := make([]uint16, spec.n1)
+		dec := make([]byte, spec.k)
+		dispatchFHT128Decode(rx, margins, wWords, spec.n1, spec.mDup)
+		ok := dispatchGMDRSDecodeCT(dec, rx, margins, wWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, nil)
+		if ok != 1 || !bytes.Equal(dec, msg) {
+			t.Fatalf("%s beyond-hard GMD-RS rescue failed (ok=%d)", spec.name, ok)
+		}
+		h.Write(rx)
+		h.Write(dec)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func TestAVX2DisableSubfeatEnvParity(t *testing.T) {
+	if os.Getenv("OHQC_SUBFEAT_PARITY_CHILD") == "1" {
+		if err := SetTier("avx2"); err != nil {
+			t.Fatalf("child SetTier(avx2): %v", err)
+		}
+		t.Logf("AVX2_PARITY_DIGEST=%s", computeAVX2ParityTranscriptDigest(t))
+		return
+	}
+	if !hasAVX2 {
+		t.Skip("host CPU lacks AVX2")
+	}
+	orig := Tier()
+	defer func() { _ = SetTier(orig) }()
+
+	if err := SetTier("avx2"); err != nil {
+		t.Fatalf("SetTier(avx2): %v", err)
+	}
+	wantDigest := computeAVX2ParityTranscriptDigest(t)
+
+	cmd := exec.Command(os.Args[0], "-test.v", "-test.run=^TestAVX2DisableSubfeatEnvParity$")
+	cmd.Env = append(os.Environ(),
+		"OHQC_SUBFEAT_PARITY_CHILD=1",
+		"OHQC_DISABLE_AVX2_SUBFEAT=1",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("OHQC_DISABLE_AVX2_SUBFEAT=1 child failed: %v\n%s", err, string(out))
+	}
+	const prefix = "AVX2_PARITY_DIGEST="
+	var gotDigest string
+	for _, line := range strings.Split(string(out), "\n") {
+		if idx := strings.Index(line, prefix); idx >= 0 {
+			gotDigest = strings.TrimSpace(line[idx+len(prefix):])
+			break
+		}
+	}
+	if gotDigest == "" {
+		t.Fatalf("missing %s in child output:\n%s", prefix, string(out))
+	}
+	if gotDigest != wantDigest {
+		t.Fatalf("OHQC_DISABLE_AVX2_SUBFEAT=1 vs default AVX2 digest mismatch:\n got: %s\nwant: %s", gotDigest, wantDigest)
 	}
 }

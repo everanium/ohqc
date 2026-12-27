@@ -7,8 +7,9 @@
  * Empirical C99 verifier for OHQC cyclic ring arithmetic GF(2)[X]/(X^n - 1),
  * Karatsuba and headroom Toom-3 carry-less multiplication vs schoolbook,
  * GF(2^8) = GF(2)[z]/(0x11B) field axioms, Reed-Solomon generator polynomials
- * g_1, g_3, g_5 and constant-time bounded-distance decoding, and 100,000-trial
- * Dup_m-RM(1, 7) uniform-codeword Hadamard tie-breaking (HQC specification Lemma 6.2).
+ * g_1, g_3, g_5 and constant-time bounded-distance / errors-and-erasures decoding,
+ * and 100,000-trial Dup_m-RM(1, 7) uniform-codeword Hadamard tie-breaking and
+ * Top-2 soft-margin coset equivariance (HQC specification Lemma 6.2).
  */
 
 #include <math.h>
@@ -476,8 +477,27 @@ static void rm17_encode_wordpair(uint8_t b, uint64_t *w0_out, uint64_t *w1_out) 
     *w1_out = w1;
 }
 
-static uint8_t rm17_fht_decode(const uint64_t *words, size_t m_dup, int *tie_count_out, bool *true_in_tie_out, uint8_t true_sym) {
+static uint8_t rm17_fht_decode(
+    const uint64_t *words,
+    size_t m_dup,
+    uint16_t *margin_out,
+    int *tie_count_out,
+    bool *true_in_tie_out,
+    uint8_t true_sym
+) {
     int32_t h[128] = {0};
+    uint64_t lo0 = words[0];
+    uint64_t hi0 = words[1];
+    uint32_t y0 = (uint32_t)(lo0 & UINT64_C(1));
+    uint32_t p = UINT32_C(1)
+        | (uint32_t)(lo0 & UINT64_C(6))
+        | (uint32_t)((lo0 >> 1) & UINT64_C(8))
+        | (uint32_t)((lo0 >> 4) & UINT64_C(16))
+        | (uint32_t)((lo0 >> 11) & UINT64_C(32))
+        | (uint32_t)((lo0 >> 26) & UINT64_C(64))
+        | (uint32_t)((hi0 & UINT64_C(1)) << 7);
+    uint32_t tie_mask = p ^ ((0U - y0) & 0xFFU);
+
     for (size_t m = 0; m < m_dup; m++) {
         uint64_t lo = words[2 * m];
         uint64_t hi = words[2 * m + 1];
@@ -496,18 +516,30 @@ static uint8_t rm17_fht_decode(const uint64_t *words, size_t m_dup, int *tie_cou
             }
         }
     }
+
+    uint32_t best1 = 0, best2 = 0;
     int32_t best_abs = -1;
-    unsigned best_idx = 0;
-    unsigned best_neg = 0;
     for (unsigned u = 0; u < 128; u++) {
         int32_t val = h[u];
         int32_t av = val < 0 ? -val : val;
         if (av > best_abs) {
             best_abs = av;
-            best_idx = u;
-            best_neg = val < 0 ? 1U : 0U;
         }
+        uint32_t neg_bit = (uint32_t)(val - (int32_t)y0) >> 31;
+        uint32_t score = (((uint32_t)av << 8) | ((0x7FU ^ u) << 1) | neg_bit) ^ tie_mask;
+        uint32_t gt1 = (uint32_t)(best1 < score);
+        uint32_t m1 = 0U - gt1;
+        uint32_t lo = (score & ~m1) | (best1 & m1);
+        best1 = (best1 & ~m1) | (score & m1);
+        uint32_t gt2 = (uint32_t)(best2 < lo);
+        uint32_t m2 = 0U - gt2;
+        best2 = (best2 & ~m2) | (lo & m2);
     }
+
+    uint32_t raw_win = best1 ^ tie_mask;
+    unsigned best_idx = (~raw_win >> 1) & 0x7FU;
+    unsigned best_neg = raw_win & 1U;
+    *margin_out = (uint16_t)((best1 >> 8) - (best2 >> 8));
 
     /* Count how many of the 256 codewords achieve best_abs (two-way tie = 2). */
     int n_tied = 0;
@@ -766,16 +798,16 @@ int main(int argc, char **argv) {
                rs_suites[s].name, 2 * delta, g[0], 2 * delta - 1, g[2 * delta - 1], ok_within, rs_trials, rej_beyond, rs_trials);
     }
 
-    printf("\n=== 4. Dup_m-RM(1, 7) Uniform-Codeword Tie-Breaking Verification (100,000 Random Codewords) ===\n");
+    printf("\n=== 4. Dup_m-RM(1, 7) Uniform-Codeword Tie-Breaking & Top-2 Soft-Margin Equivariance (100,000 Blocks) ===\n");
     struct {
         const char *name;
         size_t m_dup;
         double p_star;
-        double hqc_obs_log2;
+        double prop614_ub_log2;
     } rm_suites[3] = {
-        {"OHQC-1 Dup_3-RM(1,7)", 3, 0.344935, -10.05},
-        {"OHQC-3 Dup_5-RM(1,7)", 5, 0.363566, -13.88},
-        {"OHQC-5 Dup_5-RM(1,7)", 5, 0.374973, -10.88},
+        {"OHQC-1 Dup_3-RM(1,7)", 3, 0.360323, -7.22},
+        {"OHQC-3 Dup_5-RM(1,7)", 5, 0.379880, -9.57},
+        {"OHQC-5 Dup_5-RM(1,7)", 5, 0.388463, -7.72},
     };
 
     const size_t N_BLOCKS = 100000;
@@ -807,7 +839,22 @@ int main(int argc, char **argv) {
 
             int n_tied = 0;
             bool true_tied = false;
-            uint8_t dec_uni = rm17_fht_decode(noisy_uni, m_dup, &n_tied, &true_tied, sym);
+            uint16_t margin_uni = 0, margin_zero = 0;
+            uint8_t dec_uni = rm17_fht_decode(noisy_uni, m_dup, &margin_uni, &n_tied, &true_tied, sym);
+            int dummy_t = 0;
+            bool dummy_in = false;
+            uint8_t dec_zero = rm17_fht_decode(noisy_zero, m_dup, &margin_zero, &dummy_t, &dummy_in, 0x00);
+
+            /* Verify exact coset equivariance of both decoded byte and Top-2 soft margin. */
+            if ((uint8_t)(dec_uni ^ dec_zero) != sym || margin_uni != margin_zero) {
+                fprintf(stderr, "Coset equivariance failure on %s at trial %zu\n", rm_suites[s].name, t);
+                return 1;
+            }
+            if ((n_tied >= 2) != (margin_uni == 0)) {
+                fprintf(stderr, "Multiplicity margin==0 invariant failed on %s at trial %zu\n", rm_suites[s].name, t);
+                return 1;
+            }
+
             if (dec_uni != sym) {
                 fail_uniform++;
             }
@@ -817,10 +864,6 @@ int main(int argc, char **argv) {
                     two_way_tie_wins++;
                 }
             }
-
-            int dummy_t = 0;
-            bool dummy_in = false;
-            uint8_t dec_zero = rm17_fht_decode(noisy_zero, m_dup, &dummy_t, &dummy_in, 0x00);
             if (dec_zero != 0x00) {
                 fail_allzero++;
             }
@@ -832,9 +875,9 @@ int main(int argc, char **argv) {
         double log2_zero = rate_zero > 0.0 ? log2(rate_zero) : -99.0;
         double tie_win_pct = two_way_ties > 0 ? (100.0 * (double)two_way_tie_wins / (double)two_way_ties) : 50.0;
 
-        printf("  %-20s (p*=%.6f): uniform fail = %3zu/%zu (%.4f%% = 2^%.2f, ref ~2^%.2f) | all-zero fail = %3zu/%zu (2^%.2f) | 2-way tie win = %zu/%zu (%.1f%%)\n",
+        printf("  %-20s (p*=%.6f): uniform fail = %4zu/%zu (%.4f%% = 2^%.2f <= Prop6.1.4 2^%.2f) | all-zero = %4zu/%zu (2^%.2f) | 2-way tie win = %zu/%zu (%.1f%%) | equivariance 100%%\n",
                rm_suites[s].name, p_star,
-               fail_uniform, N_BLOCKS, 100.0 * rate_uni, log2_uni, rm_suites[s].hqc_obs_log2,
+               fail_uniform, N_BLOCKS, 100.0 * rate_uni, log2_uni, rm_suites[s].prop614_ub_log2,
                fail_allzero, N_BLOCKS, log2_zero,
                two_way_tie_wins, two_way_ties, tie_win_pct);
     }

@@ -240,17 +240,36 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 	wantCW := new([46]byte)
 	rm := new([276]uint64)
 	rx := new([46]byte)
+	margins := new([46]uint16)
 	for i := range msg {
 		msg[i] = byte(0x53 + i*11)
 	}
 	encodeRSRMIntoWords(rm[:], msg[:], &specOHQC1, wantCW[:])
 	if written := captureOHQCFrameAndRegResidue(func() {
-		fht128DecodeARM64(&rx[0], &rm[0], 46, 3)
+		fht128DecodeARM64(&rx[0], &margins[0], &rm[0], 46, 3)
 	}, res); written == 0 {
 		t.Fatalf("[%s] fht128DecodeARM64: probe missed stack window", tier)
 	}
 	if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(rx[:])); found {
 		t.Fatalf("[%s] fht128DecodeARM64 leaked word %#016x at offset %d", tier, word, off)
+	}
+
+	cwRM := new([46]byte)
+	for i := range cwRM {
+		cwRM[i] = byte(0x37 + i*19)
+	}
+	wantDist := rmConcatHammingDistPureGo(rm[:], cwRM[:], 46, 3)
+	var gotDist uint32
+	if written := captureOHQCFrameAndRegResidue(func() {
+		gotDist = rmXorPopcntARM64(&cwRM[0], &rm[0], 46, 3)
+	}, res); written == 0 {
+		t.Fatalf("[%s] rmXorPopcntARM64: probe missed stack window", tier)
+	}
+	if gotDist != wantDist {
+		t.Fatalf("[%s] rmXorPopcntARM64 distance mismatch: got %d, want %d", tier, gotDist, wantDist)
+	}
+	if word, off, found := scanForOHQCWords(res, append(u64SliceToNonZeroWords(rm[:16]), bytesToNonZeroWords(cwRM[:])...)); found {
+		t.Fatalf("[%s] rmXorPopcntARM64 leaked word %#016x at offset %d", tier, word, off)
 	}
 
 	for _, tc := range []struct {

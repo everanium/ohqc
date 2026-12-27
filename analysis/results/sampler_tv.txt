@@ -1,28 +1,31 @@
 $ python3 analysis/run.py sampler_tv
-=== 1. Exact Rational Total-Variation Distance: 192-bit Floyd vs 32-bit Sendrier-Lemire ===
-Sampler / Profile             n    omega   192b Exact TV   192b Analytic UB   32b Exact TV   32b Max Rel Bias
---------------------------  -----  -----  --------------  -----------------  -------------  -----------------
-OHQC-1 (secret x, y)        17669     67   2^ -174.33      2^ -171.83     2^ -14.42     1.3975e-04
-OHQC-1 (encaps r1, r2, e)   17669     76   2^ -174.15      2^ -171.65     2^ -14.22     1.5717e-04
-OHQC-3 (secret x, y)        35851    101   2^ -172.80      2^ -170.21     2^ -12.79     4.1616e-04
-OHQC-3 (encaps r1, r2, e)   35851    114   2^ -172.62      2^ -170.04     2^ -12.62     4.7051e-04
-OHQC-5 (secret x, y)        57637    132   2^ -171.74      2^ -169.14     2^ -11.73     8.9629e-04
-OHQC-5 (encaps r1, r2, e)   57637    150   2^ -171.55      2^ -168.96     2^ -11.54     1.0121e-03
+=== 1. Exact Rational Total-Variation Distance: 320-bit Floyd vs 192-bit & 32-bit Sendrier-Lemire ===
+Sampler / Profile             n    omega   320b Exact TV   320b Analytic UB   192b Exact TV   32b Exact TV   32b Max Rel Bias
+--------------------------  -----  -----  --------------  -----------------  --------------  -------------  -----------------
+OHQC-1 (secret x, y)        17669     73   2^ -302.30      2^ -299.70      2^ -174.22     2^ -14.30     1.5201e-04
+OHQC-1 (encaps r1, r2, e)   17669     76   2^ -302.23      2^ -299.65      2^ -174.15     2^ -14.22     1.5717e-04
+OHQC-3 (secret x, y)        35851    109   2^ -300.69      2^ -298.10      2^ -172.67     2^ -12.68     4.5221e-04
+OHQC-3 (encaps r1, r2, e)   35851    116   2^ -300.60      2^ -298.01      2^ -172.59     2^ -12.60     4.8167e-04
+OHQC-5 (secret x, y)        57637    141   2^ -299.71      2^ -297.05      2^ -171.64     2^ -11.64     9.4907e-04
+OHQC-5 (encaps r1, r2, e)   57637    152   2^ -299.61      2^ -296.94      2^ -171.53     2^ -11.53     1.0222e-03
 
-  Worst-case single-vector 192-bit Floyd TV distance : 2^-171.55 (analytic UB 2^-168.96 < 2^-168: PASS)
-  Joint 3-vector (r1, r2, e) encryption TV distance  : 2^-169.96 (< 2^-167: PASS)
+  Worst-case single-vector 320-bit Floyd TV distance : 2^-299.61 (analytic UB 2^-296.94 < 2^-296: PASS)
+  Joint 3-vector (r1, r2, e) encryption TV distance  : 2^-298.03 (< 2^-296: PASS)
 
 === 2. Exhaustive Raw {0, 1}^N Verification of Non-Power-of-2 Batcher Network (N = 1..15) ===
   Direct brute-force over all 2^N binary vectors for N = 1..15 : PASS (65,534 / 65,534 states)
 
-=== 3. Knuth 0-1 Principle Exhaustive Proof for OHQC Weights omega in {67, 76, 101, 114, 132, 150} ===
-Weight omega   Stages   Comparators   Parallel Depth   Inductive 0-1 Merge States   Random Z^omega Trials
-------------  -------  ------------  ---------------  ---------------------------  ----------------------
-omega =   67      7          698            28                   2751 / 2751              2500 / 2500  PASS
-omega =   76      7          804            28                   3460 / 3460              2500 / 2500  PASS
-omega =  101      7         1121            28                   5861 / 5861              2500 / 2500  PASS
-omega =  114      7         1292            28                   7355 / 7355              2500 / 2500  PASS
-omega =  132      8         1830            36                   9838 / 9838              2500 / 2500  PASS
-omega =  150      8         2110            36                  12528 / 12528             2500 / 2500  PASS
+=== 3. Knuth 0-1 Principle Exhaustive Proof for GMD-RS Lengths & OHQC-M Weights ===
+Length / Weight   Stages   Comparators   Parallel Depth   Inductive 0-1 Merge States   Random Z^N Trials
+---------------  -------  ------------  ---------------  ---------------------------  -------------------
+n1 =   46            6          368            21                   1358 / 1358             2500 / 2500  PASS
+n1 =   56            6          464            21                   1932 / 1932             2500 / 2500  PASS
+w  =   73            7          766            28                   3216 / 3216             2500 / 2500  PASS
+w  =   76            7          804            28                   3460 / 3460             2500 / 2500  PASS
+n1 =   90            7          986            28                   4727 / 4727             2500 / 2500  PASS
+w  =  109            7         1231            28                   6760 / 6760             2500 / 2500  PASS
+w  =  116            7         1319            28                   7599 / 7599             2500 / 2500  PASS
+w  =  141            8         1967            36                  11143 / 11143            2500 / 2500  PASS
+w  =  152            8         2138            36                  12846 / 12846            2500 / 2500  PASS
 
 ALL SAMPLER TOTAL-VARIATION AND KNUTH 0-1 SORTING NETWORK PROOFS PASSED.

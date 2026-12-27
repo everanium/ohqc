@@ -26,8 +26,8 @@ func dispatchPolyMulMod(out, a, b []uint64, wCount, nBits int) {
 	polyMulModPureGo(out, a, b, wCount, nBits)
 }
 
-func dispatchFHT128Decode(rxOut []byte, vWords []uint64, n1, mDup int) {
-	fht128DecodePureGo(rxOut, vWords, n1, mDup)
+func dispatchFHT128Decode(rxOut []byte, marginsOut []uint16, vWords []uint64, n1, mDup int) {
+	fht128DecodePureGo(rxOut, marginsOut, vWords, n1, mDup)
 }
 
 func dispatchRSEncode(cwOut, msg []byte, n1, k, delta int, genPoly []byte) {
@@ -36,6 +36,10 @@ func dispatchRSEncode(cwOut, msg []byte, n1, k, delta int, genPoly []byte) {
 
 func dispatchRSDecodeCT(msgOut, rx []byte, n1, k, delta int) uint32 {
 	return rsDecodeCTPureGo(msgOut, rx, n1, k, delta)
+}
+
+func dispatchGMDRSDecodeCT(msgOut, rx []byte, margins []uint16, wWords []uint64, n1, k, delta, mDup int, genPoly []byte, sc *kemScratch) uint32 {
+	return gmdRSDecodeCTPureGo(msgOut, rx, margins, wWords, n1, k, delta, mDup, genPoly, sc)
 }
 
 func dispatchKeccakF1600(state *[25]uint64) {

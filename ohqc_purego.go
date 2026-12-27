@@ -630,6 +630,7 @@ func paddedKaratsubaLen(wCount int) int {
 }
 
 func polyMulModPureGo(out, a, b []uint64, wCount, nBits int) {
+	preGrowKernelStack()
 	polyMulModBody(out, a, b, wCount, nBits)
 	wipeKernelStack()
 }
@@ -699,20 +700,34 @@ func polyMulModBody(out, a, b []uint64, wCount, nBits int) {
 	cyclicReduceModXnMinus1(out, prod[:2*wCount], wCount, nBits)
 }
 
-// multiplyHigh192 computes floor((w0 + w1*2^64 + w2*2^128) * bound / 2^192)
-// in constant time using 3 64x64->128 multiplications and zero divisions.
-func multiplyHigh192(stream []byte, bound uint64) uint64 {
-	w0 := binary.LittleEndian.Uint64(stream[0:8])
-	w1 := binary.LittleEndian.Uint64(stream[8:16])
-	w2 := binary.LittleEndian.Uint64(stream[16:24])
+// multiplyHigh320 computes floor((w0 + w1*2^64 + w2*2^128 + w3*2^192 + w4*2^256) * bound / 2^320)
+// in constant time using 5 64x64->128 multiplications and zero divisions.
+func multiplyHigh320(b []byte, bound uint64) uint64 {
+	w0 := binary.LittleEndian.Uint64(b[0:8])
+	w1 := binary.LittleEndian.Uint64(b[8:16])
+	w2 := binary.LittleEndian.Uint64(b[16:24])
+	w3 := binary.LittleEndian.Uint64(b[24:32])
+	w4 := binary.LittleEndian.Uint64(b[32:40])
 
 	hi0, _ := bits.Mul64(w0, bound)
 	hi1, lo1 := bits.Mul64(w1, bound)
 	_, c1 := bits.Add64(lo1, hi0, 0)
-	carry1 := hi1 + c1
 	hi2, lo2 := bits.Mul64(w2, bound)
-	_, c2 := bits.Add64(lo2, carry1, 0)
-	return hi2 + c2
+	_, c2 := bits.Add64(lo2, hi1+c1, 0)
+	hi3, lo3 := bits.Mul64(w3, bound)
+	_, c3 := bits.Add64(lo3, hi2+c2, 0)
+	hi4, lo4 := bits.Mul64(w4, bound)
+	_, c4 := bits.Add64(lo4, hi3+c3, 0)
+	return hi4 + c4
+}
+
+// popcnt64CT computes the Hamming weight of x using 12 constant-time SWAR
+// arithmetic/bitwise operations with zero lookup tables on any architecture.
+func popcnt64CT(x uint64) uint32 {
+	x -= (x >> 1) & 0x5555555555555555
+	x = (x & 0x3333333333333333) + ((x >> 2) & 0x3333333333333333)
+	x = (x + (x >> 4)) & 0x0f0f0f0f0f0f0f0f
+	return uint32((x * 0x0101010101010101) >> 56)
 }
 
 // ctSingleBit64 returns 1 << (bitPos & 63) using 6 constant-shift stages
@@ -885,6 +900,7 @@ func scatterSupportDirectSweepPureGo(words []uint64, wIdx []uint32, bitMask []ui
 // Requires wIdx[0..omega-1] sorted in non-decreasing order with wIdx[k] < len(words)
 // (guaranteed by batcherSortU32CT).
 func scatterSupportCTPureGo(words []uint64, wIdx []uint32, bitMask []uint64, sc *kemScratch) {
+	preGrowKernelStack()
 	scatterSupportPureGoBody(words, wIdx, bitMask, sc)
 	wipeKernelStack()
 }
@@ -985,13 +1001,14 @@ func rm17EncodeByteCT(b byte) (w0, w1 uint64) {
 	return w0, w1
 }
 
-func fht128DecodePureGo(rxOut []byte, vWords []uint64, n1, mDup int) {
-	fht128DecodeBody(rxOut, vWords, n1, mDup)
+func fht128DecodePureGo(rxOut []byte, marginsOut []uint16, vWords []uint64, n1, mDup int) {
+	preGrowKernelStack()
+	fht128DecodeBody(rxOut, marginsOut, vWords, n1, mDup)
 	wipeKernelStack()
 }
 
 //go:noinline
-func fht128DecodeBody(rxOut []byte, vWords []uint64, n1, mDup int) {
+func fht128DecodeBody(rxOut []byte, marginsOut []uint16, vWords []uint64, n1, mDup int) {
 	var h [128]int32
 	wOff := 0
 	for sym := 0; sym < n1; sym++ {
@@ -1036,21 +1053,26 @@ func fht128DecodeBody(rxOut []byte, vWords []uint64, n1, mDup int) {
 			}
 		}
 
-		var bestScore uint32
+		var best1, best2 uint32
 		for u := uint32(0); u < 128; u++ {
 			val := h[u]
 			negMask := val >> 31
 			av := uint32((val ^ negMask) - negMask)
 			negBit := uint32(val-int32(y0)) >> 31
 			score := ((av << 8) | ((0x7F ^ u) << 1) | negBit) ^ tieMask
-			_, borrow := bits.Sub32(bestScore, score, 0)
-			gtMask := -borrow
-			bestScore = (bestScore &^ gtMask) | (score & gtMask)
+			_, borrow1 := bits.Sub32(best1, score, 0)
+			m1 := -borrow1
+			lo := (score &^ m1) | (best1 & m1)
+			best1 = (best1 &^ m1) | (score & m1)
+			_, borrow2 := bits.Sub32(best2, lo, 0)
+			m2 := -borrow2
+			best2 = (best2 &^ m2) | (lo & m2)
 		}
-		rawWin := bestScore ^ tieMask
+		rawWin := best1 ^ tieMask
 		bestIdx := (^rawWin >> 1) & 0x7F
 		bestNeg := rawWin & 1
 		rxOut[sym] = byte(bestIdx | (bestNeg << 7))
+		marginsOut[sym] = uint16((best1 >> 8) - (best2 >> 8))
 	}
 	clear(h[:])
 	runtime.KeepAlive(&h)
@@ -1084,6 +1106,7 @@ func gf256InvCT(a byte) byte {
 }
 
 func rsEncodePureGo(cwOut, msg []byte, n1, k, delta int, genPoly []byte) {
+	preGrowKernelStack()
 	rsEncodeBody(cwOut, msg, n1, k, delta, genPoly)
 	wipeKernelStack()
 }
@@ -1105,6 +1128,7 @@ func rsEncodeBody(cwOut, msg []byte, n1, k, delta int, genPoly []byte) {
 }
 
 func rsDecodeCTPureGo(msgOut, rx []byte, n1, k, delta int) uint32 {
+	preGrowKernelStack()
 	ok := rsDecodeCTBody(msgOut, rx, n1, k, delta)
 	wipeKernelStack()
 	return ok
@@ -1247,4 +1271,241 @@ func rsDecodeCTBody(msgOut, rx []byte, n1, k, delta int) uint32 {
 	res := degOk & cntOk & denOk & synOk
 	_, _, _, _ = scrubGPRs(0, 0, 0, 0, 0, 0, 0, 0, 0)
 	return res
+}
+
+func rmConcatHammingDistPureGo(wWords []uint64, cw []byte, n1, mDup int) uint32 {
+	var dist uint32
+	wOff := 0
+	for sym := 0; sym < n1; sym++ {
+		rm0, rm1 := rm17EncodeByteCT(cw[sym])
+		for rep := 0; rep < mDup; rep++ {
+			d0 := wWords[wOff] ^ rm0
+			d1 := wWords[wOff+1] ^ rm1
+			wOff += 2
+			dist += popcnt64CT(d0) + popcnt64CT(d1)
+		}
+	}
+	return dist
+}
+
+func gmdRSDecodeCTPureGo(msgOut, rx []byte, margins []uint16, wWords []uint64, n1, k, delta, mDup int, genPoly []byte, sc *kemScratch) uint32 {
+	preGrowKernelStack()
+	ok := gmdRSDecodeCTPureGoBody(msgOut, rx, margins, wWords, n1, k, delta, mDup, genPoly, sc)
+	wipeKernelStack()
+	return ok
+}
+
+//go:noinline
+func gmdRSDecodeCTPureGoBody(msgOut, rx []byte, margins []uint16, wWords []uint64, n1, k, delta, mDup int, genPoly []byte, sc *kemScratch) uint32 {
+	twoD := 2 * delta
+	if k <= 0 || delta <= 0 || twoD > 58 || n1 > 90 || n1 <= k || mDup <= 0 ||
+		len(msgOut) < k || len(rx) < n1 || len(margins) < n1 || len(wWords) < 2*n1*mDup || len(genPoly) < n1-k {
+		return 0
+	}
+	if sc == nil {
+		sc = acquireKEMScratch()
+		defer releaseKEMScratch(sc, nil)
+	}
+
+	order := sc.order[:n1]
+	for u := 0; u < n1; u++ {
+		order[u] = (uint32(margins[u]) << 16) | (uint32(u) << 8) | uint32(rsAlphaPow[u])
+	}
+	batcherSortU32CT(order)
+
+	syn := &sc.gmdSyn
+	gamma := &sc.gmdGamma
+	xi := &sc.gmdXi
+	cPoly := &sc.gmdCPoly
+	bPoly := &sc.gmdBPoly
+	tPoly := &sc.gmdTPoly
+	psi := &sc.gmdPsi
+	omega := &sc.gmdOmega
+	corr := &sc.gmdCorr
+	cwCand := &sc.gmdCWCand
+	mpCand := &sc.gmdMPCand
+	bestMsg := &sc.gmdBestMsg
+
+	clear(syn[:])
+	for j := 0; j < twoD; j++ {
+		aj := rsAlphaPow[j+1]
+		var acc byte
+		for u := n1 - 1; u >= 0; u-- {
+			acc = gf256MulCT(acc, aj) ^ rx[u]
+		}
+		syn[j] = acc
+	}
+
+	clear(gamma[:])
+	gamma[0] = 1
+	bestDist := uint32(0xFFFFFFFF)
+	clear(bestMsg[:])
+	var anyOk uint32
+
+	for s := 0; s <= twoD; s += 2 {
+		if s >= 2 {
+			x0 := byte(order[s-2] & 0xFF)
+			x1 := byte(order[s-1] & 0xFF)
+			for i := s - 1; i >= 1; i-- {
+				gamma[i] ^= gf256MulCT(gamma[i-1], x0)
+			}
+			for i := s; i >= 1; i-- {
+				gamma[i] ^= gf256MulCT(gamma[i-1], x1)
+			}
+		}
+
+		// Modified syndromes xi = (gamma * syn) mod X^twoD
+		clear(xi[:])
+		for j := 0; j < twoD; j++ {
+			var acc byte
+			tLim := s
+			if j < tLim {
+				tLim = j
+			}
+			for t := 0; t <= tLim; t++ {
+				acc ^= gf256MulCT(gamma[t], syn[j-t])
+			}
+			xi[j] = acc
+		}
+
+		// Standard constant-time Berlekamp-Massey on xi[s .. twoD-1] (rem = twoD - s steps)
+		rem := twoD - s
+		clear(cPoly[:])
+		clear(bPoly[:])
+		cPoly[0] = 1
+		bPoly[0] = 1
+		var lErr uint32
+		bVal := byte(1)
+
+		for n := 0; n < rem; n++ {
+			d := xi[s+n]
+			for i := 1; i <= n; i++ {
+				_, borrow := bits.Sub64(uint64(lErr), uint64(i), 0)
+				leMask := -byte(1 ^ borrow)
+				d ^= gf256MulCT(cPoly[i], xi[s+n-i]) & leMask
+			}
+
+			for i := 0; i <= rem; i++ {
+				tPoly[i] = cPoly[i]
+			}
+			coef := gf256MulCT(d, gf256InvCT(bVal))
+			for i := rem; i > 0; i-- {
+				bPoly[i] = bPoly[i-1]
+			}
+			bPoly[0] = 0
+
+			dNonZero := byte((uint32(d) | (0 - uint32(d))) >> 31)
+			dMask := -dNonZero
+			for i := 0; i <= rem; i++ {
+				cPoly[i] ^= gf256MulCT(coef, bPoly[i]) & dMask
+			}
+
+			_, borrow := bits.Sub64(uint64(n), uint64(2*lErr), 0)
+			swapCond := dNonZero & byte(1^borrow)
+			swapMask := -swapCond
+			swapMask32 := -uint32(swapCond)
+			for i := 0; i <= rem; i++ {
+				bPoly[i] = (bPoly[i] &^ swapMask) | (tPoly[i] & swapMask)
+			}
+			newL := uint32(n+1) - lErr
+			lErr = (lErr &^ swapMask32) | (newL & swapMask32)
+			bVal = (bVal &^ swapMask) | (d & swapMask)
+		}
+
+		// Combined errata locator psi = gamma * cPoly (deg <= twoD <= 58)
+		clear(psi[:])
+		for i := 0; i <= s; i++ {
+			gi := gamma[i]
+			for j := 0; j <= rem; j++ {
+				psi[i+j] ^= gf256MulCT(gi, cPoly[j])
+			}
+		}
+		totalDeg := uint32(s) + lErr
+
+		// Errata evaluator omega = (psi * syn mod X^twoD) mod X^totalDeg
+		clear(omega[:])
+		for j := 0; j < twoD; j++ {
+			var acc byte
+			for t := 0; t <= j; t++ {
+				acc ^= gf256MulCT(psi[t], syn[j-t])
+			}
+			_, borrow := bits.Sub64(uint64(j), uint64(totalDeg), 0)
+			omega[j] = acc & -byte(borrow)
+		}
+
+		// Degree-twoD Chien search and Forney evaluation
+		var rootsFound, denZero uint32
+		for u := 0; u < n1; u++ {
+			idx := 0
+			if u > 0 {
+				idx = 255 - u
+			}
+			xInv := rsAlphaPow[idx]
+			var evalC byte
+			for i := twoD; i >= 0; i-- {
+				evalC = gf256MulCT(evalC, xInv) ^ psi[i]
+			}
+			isRoot := uint32(1) ^ ((uint32(evalC) | (0 - uint32(evalC))) >> 31)
+			rootsFound += isRoot
+
+			var num byte
+			for j := twoD - 1; j >= 0; j-- {
+				num = gf256MulCT(num, xInv) ^ omega[j]
+			}
+
+			xInvSq := gf256MulCT(xInv, xInv)
+			var den byte
+			xPow := byte(1)
+			for i := 1; i < twoD; i += 2 {
+				den ^= gf256MulCT(psi[i], xPow)
+				xPow = gf256MulCT(xPow, xInvSq)
+			}
+
+			denIsZero := uint32(1) ^ ((uint32(den) | (0 - uint32(den))) >> 31)
+			denZero |= isRoot & denIsZero
+			errMag := gf256MulCT(num, gf256InvCT(den))
+			applyMask := -byte(isRoot & (1 ^ denIsZero))
+			corr[u] = rx[u] ^ (errMag & applyMask)
+		}
+
+		var synRe byte
+		for j := 0; j < twoD; j++ {
+			aj := rsAlphaPow[j+1]
+			var acc byte
+			for u := n1 - 1; u >= 0; u-- {
+				acc = gf256MulCT(acc, aj) ^ corr[u]
+			}
+			synRe |= acc
+		}
+
+		_, degBorrow := bits.Sub64(uint64(rem), uint64(2*lErr), 0)
+		degOk := uint32(1 ^ degBorrow)
+		cntDiff := rootsFound ^ totalDeg
+		cntOk := uint32(1) ^ ((cntDiff | (0 - cntDiff)) >> 31)
+		denOk := uint32(1) ^ denZero
+		synOk := uint32(1) ^ ((uint32(synRe) | (0 - uint32(synRe))) >> 31)
+		trialOk := degOk & cntOk & denOk & synOk
+
+		copyBytesScalar(mpCand[:k], corr[n1-k:n1])
+		rsEncodeBody(cwCand[:n1], mpCand[:k], n1, k, delta, genPoly)
+		dist := rmConcatHammingDistPureGo(wWords, cwCand[:n1], n1, mDup)
+
+		badMask := uint32(0) - (1 ^ trialOk)
+		effDist := dist | badMask
+		_, distBorrow := bits.Sub64(uint64(effDist), uint64(bestDist), 0)
+		better := uint32(distBorrow) & trialOk
+		selMask := -byte(better)
+		selMask32 := -better
+		for i := 0; i < k; i++ {
+			bestMsg[i] = (bestMsg[i] &^ selMask) | (mpCand[i] & selMask)
+		}
+		bestDist = (bestDist &^ selMask32) | (effDist & selMask32)
+		anyOk |= trialOk
+	}
+
+	copyBytesScalar(msgOut[:k], bestMsg[:k])
+	scrubGMDScratch(sc)
+	runtime.KeepAlive(sc)
+	_, _, _, _ = scrubGPRs(0, 0, 0, 0, 0, 0, 0, 0, 0)
+	return anyOk
 }

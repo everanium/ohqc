@@ -283,21 +283,46 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		}
 	}
 
-	runFHT := func(name string, fn func(*byte, *uint64, int, int)) {
+	runFHT := func(name string, fn func(*byte, *uint16, *uint64, int, int)) {
 		msg := new([16]byte)
 		cw := new([46]byte)
 		rm := new([276]uint64)
 		rx := new([46]byte)
+		margins := new([46]uint16)
 		for i := range msg {
 			msg[i] = byte(0x53 + i*11)
 		}
 		encodeRSRMIntoWords(rm[:], msg[:], &specOHQC1, cw[:])
 		if written := captureOHQCFrameAndRegResidue(func() {
-			fn(&rx[0], &rm[0], 46, 3)
+			fn(&rx[0], &margins[0], &rm[0], 46, 3)
 		}, res); written == 0 {
 			t.Fatalf("[%s] %s: probe missed stack window", tier, name)
 		}
 		if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(rx[:])); found {
+			t.Fatalf("[%s] %s leaked word %#016x at offset %d", tier, name, word, off)
+		}
+	}
+
+	runRMPopcnt := func(name string, fn func(*byte, *uint64, int, int) uint32) {
+		wWords := new([276]uint64)
+		cw := new([46]byte)
+		for i := range wWords {
+			wWords[i] = uint64(0x13579BDF2468ACE1) ^ (uint64(i+1) * 0x94D049BB133111EB)
+		}
+		for i := range cw {
+			cw[i] = byte(0x37 + i*19)
+		}
+		wantDist := rmConcatHammingDistPureGo(wWords[:], cw[:], 46, 3)
+		var dist uint32
+		if written := captureOHQCFrameAndRegResidue(func() {
+			dist = fn(&cw[0], &wWords[0], 46, 3)
+		}, res); written == 0 {
+			t.Fatalf("[%s] %s: probe missed stack window", tier, name)
+		}
+		if dist != wantDist {
+			t.Fatalf("[%s] %s distance mismatch: got %d, want %d", tier, name, dist, wantDist)
+		}
+		if word, off, found := scanForOHQCWords(res, append(u64SliceToNonZeroWords(wWords[:16]), bytesToNonZeroWords(cw[:])...)); found {
 			t.Fatalf("[%s] %s leaked word %#016x at offset %d", tier, name, word, off)
 		}
 	}
@@ -408,6 +433,7 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		})
 		runGFVec("gf256MulXorVec64PCLMUL", gf256MulXorVec64PCLMUL)
 		runGFVec96("gf256MulXorVecPCLMUL", 6, gf256MulXorVecPCLMUL)
+		runRMPopcnt("rmXorPopcntPCLMUL", rmXorPopcntPCLMUL)
 	case "avx2":
 		runOrigami("origamiPermute512AVX2", origamiPermute512AVX2)
 		runOrigamiAbsorb("origamiAbsorbBlocks256AVX2", origamiAbsorbBlocks256AVX2)
@@ -428,6 +454,7 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		})
 		runGFVec("gf256MulXorVec64AVX2", gf256MulXorVec64AVX2)
 		runGFVec96("gf256MulXorVecAVX2", 3, gf256MulXorVecAVX2)
+		runRMPopcnt("rmXorPopcntAVX2", rmXorPopcntAVX2)
 		if hasGFNI {
 			runRSEnc("rsEncodeGFNIAVX2", func(cw, msg *byte, k, red int, _ bool) {
 				rsEncodeGFNIAVX2(cw, msg, k, red, rsTopVar(red))
@@ -453,6 +480,31 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 			}
 			if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(cw[:], dec[:])); found {
 				t.Fatalf("[%s] rsDecodeCTGFNIAVX2 leaked word %#016x at offset %d", tier, word, off)
+			}
+			synBuf := new([64]byte)
+			gammaBuf := new([64]byte)
+			gammaBuf[0] = 1
+			if written := captureOHQCFrameAndRegResidue(func() {
+				rsSynPrecompGFNIAVX2(synBuf, &cw[0], 46, 30)
+			}, res); written == 0 {
+				t.Fatalf("[%s] rsSynPrecompGFNIAVX2: probe missed stack window", tier)
+			}
+			if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(cw[:], synBuf[:])); found {
+				t.Fatalf("[%s] rsSynPrecompGFNIAVX2 leaked word %#016x at offset %d", tier, word, off)
+			}
+			trialDec := new([16]byte)
+			if written := captureOHQCFrameAndRegResidue(func() {
+				if ok := rsDecodeErasuresTrialGFNIAVX2(&trialDec[0], &cw[0], synBuf, gammaBuf, 46, 16, 30, 0); ok != 1 {
+					t.Errorf("rsDecodeErasuresTrialGFNIAVX2 failed")
+				}
+			}, res); written == 0 {
+				t.Fatalf("[%s] rsDecodeErasuresTrialGFNIAVX2: probe missed stack window", tier)
+			}
+			if !bytes.Equal(trialDec[:], msg[:]) {
+				t.Fatalf("[%s] rsDecodeErasuresTrialGFNIAVX2 decoded mismatch", tier)
+			}
+			if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(cw[:], trialDec[:], synBuf[:])); found {
+				t.Fatalf("[%s] rsDecodeErasuresTrialGFNIAVX2 leaked word %#016x at offset %d", tier, word, off)
 			}
 		}
 	case "avx512":
@@ -486,6 +538,32 @@ func testOHQCArchAsmKernels(t *testing.T, tier string, res *[ohqcTotalWords]uint
 		}
 		if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(cw[:], dec[:])); found {
 			t.Fatalf("[%s] rsDecodeCTGFNI leaked word %#016x at offset %d", tier, word, off)
+		}
+		runRMPopcnt("rmXorPopcntAVX512", rmXorPopcntAVX512)
+		synBuf := new([64]byte)
+		gammaBuf := new([64]byte)
+		gammaBuf[0] = 1
+		if written := captureOHQCFrameAndRegResidue(func() {
+			rsSynPrecompGFNI(synBuf, &cw[0], 46, 30)
+		}, res); written == 0 {
+			t.Fatalf("[%s] rsSynPrecompGFNI: probe missed stack window", tier)
+		}
+		if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(cw[:], synBuf[:])); found {
+			t.Fatalf("[%s] rsSynPrecompGFNI leaked word %#016x at offset %d", tier, word, off)
+		}
+		trialDec := new([16]byte)
+		if written := captureOHQCFrameAndRegResidue(func() {
+			if ok := rsDecodeErasuresTrialGFNI(&trialDec[0], &cw[0], synBuf, gammaBuf, 46, 16, 30, 0); ok != 1 {
+				t.Errorf("rsDecodeErasuresTrialGFNI failed")
+			}
+		}, res); written == 0 {
+			t.Fatalf("[%s] rsDecodeErasuresTrialGFNI: probe missed stack window", tier)
+		}
+		if !bytes.Equal(trialDec[:], msg[:]) {
+			t.Fatalf("[%s] rsDecodeErasuresTrialGFNI decoded mismatch", tier)
+		}
+		if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(cw[:], trialDec[:], synBuf[:])); found {
+			t.Fatalf("[%s] rsDecodeErasuresTrialGFNI leaked word %#016x at offset %d", tier, word, off)
 		}
 	}
 }
@@ -539,5 +617,34 @@ func TestAMD64SubDispatchParity(t *testing.T) {
 	decSS, err := DecapsFromSeed5(&gotDK, gotCT[:])
 	if err != nil || decSS != wantSS {
 		t.Fatalf("AVX2 non-GFNI/non-VPCLMUL DecapsFromSeed5 mismatch: err=%v", err)
+	}
+
+	if origGFNI {
+		hasGFNI = true
+		hasVPCLMUL256 = origVPCLMUL
+		gfniPK, gfniDK := KeyGenDerand5(&seed)
+		if gfniPK != wantPK || gfniDK != wantDK {
+			t.Fatal("AVX2 GFNI-enabled KeyGenDerand5 mismatch against baseline")
+		}
+		gfniPKParsed, err := ParsePublicKey5(gfniPK[:])
+		if err != nil {
+			t.Fatalf("ParsePublicKey5(avx2+gfni): %v", err)
+		}
+		gfniCT, gfniSS := gfniPKParsed.EncapsDerand(&coins)
+		if gfniCT != wantCT || gfniSS != wantSS {
+			t.Fatal("AVX2 GFNI-enabled EncapsDerand mismatch against baseline")
+		}
+		gfniDecSS, err := DecapsFromSeed5(&gfniDK, gfniCT[:])
+		if err != nil || gfniDecSS != wantSS {
+			t.Fatalf("AVX2 GFNI-enabled DecapsFromSeed5 mismatch: err=%v", err)
+		}
+	}
+
+	t.Setenv("OHQC_DISABLE_AVX2_SUBFEAT", "1")
+	hasGFNI = false
+	hasVPCLMUL256 = false
+	_, _, _, _ = probeCPU()
+	if hasGFNI || hasVPCLMUL256 {
+		t.Fatal("OHQC_DISABLE_AVX2_SUBFEAT=1 failed to keep AVX2 subfeatures disabled in probeCPU")
 	}
 }

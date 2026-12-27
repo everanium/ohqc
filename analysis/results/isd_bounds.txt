@@ -1,28 +1,46 @@
 $ python3 analysis/run.py isd_bounds
-=== 1. Key Recovery ISD Bounds: [N = 2n, K = n], Weight W = 2*omega, Cyclic DOOM M <= n ===
-Profile  Cat  Prange(NoD/ExD)  Dumer-Asym(NoD/ExD)  BJMM-SymExD  BJMM-Asym(NoD/ExD)  MAGE-Stern-ExD  GroverPr(NoD/D)  KT17-QWalk(NoD/ExD)
--------  ---  ---------------  -------------------  -----------  ------------------  --------------  ---------------  -------------------
-OHQC-1   128   173.5 / 159.3     147.0 / 139.1        141.6      143.8 / 136.3         135.0        106.3 /  99.2     81.9 /  76.2
-OHQC-3   192   244.5 / 229.3     214.5 / 206.2        209.6      211.5 / 203.3         202.3        143.3 / 135.7    116.2 / 110.6
-OHQC-5   256   308.5 / 292.7     276.3 / 267.7        271.4      273.0 / 264.8         263.9        176.3 / 168.4    147.3 / 142.2
+=== 1. Sub-Linear Error Weight Convergence (Canto Torres & Sendrier, PQCrypto 2016) ===
+  N = 2n       W     W/N        Prange / W   Dumer / W    BJMM-2L / W   Zero-Window NNS Ceiling
+  ----------   ----  ---------  ----------   ----------   -----------   -----------------------
+        8192     91   0.011108      1.3707       1.1179        1.0861       <=  1.33b (0-cost NNS)
+       35338    188   0.005320      1.2118       1.0561        1.0394       <=  0.82b (0-cost NNS)
+       71702    268   0.003738      1.1596       1.0391        1.0280       <=  0.64b (0-cost NNS)
+      115274    340   0.002949      1.1317       1.0308        1.0213       <=  0.54b (0-cost NNS)
+      200000    447   0.002235      1.1053       1.0234        1.0161       <=  0.43b (0-cost NNS)
 
---- Key Recovery Structural Notes (Asymmetric DOOM, MAGE-Stern, and 4th-List Quantum Walk) ---
-  OHQC-1: Dumer ExD [p=(3,2),l=44,M=17669] = 139.10b | BJMM-Asym ExD [p=5(2,2;2,1),e1=1,r1=16,l=57,M=17669] = 136.26b (vs even-symmetric 141.64b) | MAGE-Stern = 134.99b | KT17 4th-list M_use = 76.19b (omitting M^(1/4) from L2 gives 74.80b, delta = +1.39b)
-  OHQC-3: Dumer ExD [p=(3,2),l=47,M=35851] = 206.23b | BJMM-Asym ExD [p=5(2,2;2,1),e1=1,r1=16,l=62,M=35851] = 203.31b (vs even-symmetric 209.60b) | MAGE-Stern = 202.31b | KT17 4th-list M_use = 110.59b (omitting M^(1/4) from L2 gives 108.67b, delta = +1.91b)
-  OHQC-5: Dumer ExD [p=(3,2),l=50,M=57637] = 267.70b | BJMM-Asym ExD [p=5(2,2;2,1),e1=1,r1=18,l=65,M=57637] = 264.81b (vs even-symmetric 271.36b) | MAGE-Stern = 263.89b | KT17 4th-list M_use = 142.19b (omitting M^(1/4) from L2 gives 139.39b, delta = +2.80b)
+=== 2. Key Recovery ISD Bounds: [N = 2n, K = n, W = 2*omega], Cyclic DOOM M <= n (OHQC-M vs FIPS 207 v5.1) ===
+Scheme      Cat  2*w  Prange(NoD/ExD)  Dumer-Asym(NoD/ExD)  BJMM-Asym(NoD/ExD)  BJMM-CnD  MAGE-ExD  GroverPr(ExD)  KT17-QWalk(NoD/ExD)
+----------  ---  ---  ---------------  -------------------  ------------------  --------  --------  -------------  -------------------
+HQC-1 v5.1  128  134  173.5 / 159.3    147.0 / 139.1      143.8 / 136.3        129.7     135.0        99.2       81.9 /  76.2
+OHQC-1      128  146  185.5 / 171.4    158.3 / 150.6      155.2 / 147.8        141.0     146.7       105.3       87.1 /  81.6
+HQC-3 v5.1  192  202  244.5 / 229.3    214.5 / 206.2      211.5 / 203.3        196.4     202.3       135.7      116.2 / 110.6
+OHQC-3      192  218  260.5 / 245.4    230.0 / 221.8      226.9 / 218.9        211.8     218.1       143.7      123.7 / 118.1
+HQC-5 v5.1  256  264  308.5 / 292.7    276.3 / 267.7      273.0 / 264.8        257.2     263.9       168.4      147.3 / 142.2
+OHQC-5      256  282  326.5 / 310.7    293.8 / 285.3      290.6 / 282.4        274.7     281.7       177.4      155.9 / 150.7
 
-=== 2. Ciphertext Joint Decoding ISD Bounds: [N = 2n + n1*n2, K = n + 8*k], Weight W = 3*omega_r (M = 1) ===
-Profile  [N, K, W]                   Prange    Dumer-Asym  BJMM-2L   MAGE-Stern  Grover-Prange  KT17-QWalk
--------  --------------------------  --------  ----------  --------  ----------  -------------  ----------
-OHQC-1   [53002, 17797, 228]          176.3b      149.1b     146.5b      144.3b         108.9b       83.9b
-OHQC-3   [107542, 36043, 342]         246.2b      215.5b     212.8b      211.2b         145.3b      118.2b
-OHQC-5   [172874, 57893, 450]         311.5b      278.5b     275.7b      274.2b         179.0b      150.7b
+--- Key Recovery Structural Notes (OHQC-M Asymmetric DOOM, MAGE-Stern, and 4th-List Quantum Walk) ---
+  OHQC-1: Dumer ExD [p=(3,2),l=44,M=17669] = 150.58b | BJMM-Asym ExD [p=5(2,2;2,1),e1=1,r1=16,l=57,M=17669] = 147.76b (sym 153.26b, CnD 141.04b) | MAGE-Stern = 146.72b | KT17 4th-list M_use = 81.61b (omitting M^(1/4) gives 80.08b, +1.53b)
+  OHQC-3: Dumer ExD [p=(3,2),l=47,M=35851] = 221.77b | BJMM-Asym ExD [p=5(2,2;2,1),e1=1,r1=16,l=62,M=35851] = 218.86b (sym 225.25b, CnD 211.81b) | MAGE-Stern = 218.07b | KT17 4th-list M_use = 118.08b (omitting M^(1/4) gives 116.16b, +1.92b)
+  OHQC-5: Dumer ExD [p=(3,2),l=50,M=57637] = 285.31b | BJMM-Asym ExD [p=5(2,2;2,1),e1=1,r1=18,l=65,M=57637] = 282.43b (sym 289.06b, CnD 274.75b) | MAGE-Stern = 281.68b | KT17 4th-list M_use = 150.75b (omitting M^(1/4) gives 147.95b, +2.80b)
 
-=== 3. Ciphertext u-Only Decoding ISD Bounds: [N = 2n, K = n], Weight W = 2*omega_r, Cyclic DOOM M <= n ===
-Profile  [N, K, W]            Prange(NoD/ExD)  Dumer-Asym(NoD/ExD)  BJMM-Asym(NoD/ExD)  MAGE-Stern-ExD  KT17-QWalk(NoD/ExD)
--------  -------------------  ---------------  -------------------  ------------------  --------------  -------------------
-OHQC-1   [35338, 17669, 152]   191.6 / 177.5     164.0 / 156.3       160.9 / 153.5         152.6       89.8 /  84.3
-OHQC-3   [71702, 35851, 228]   270.6 / 255.4     239.6 / 231.5       236.4 / 228.6         227.9      128.4 / 122.8
-OHQC-5   [115274, 57637, 300]   344.6 / 328.8     311.3 / 302.9       308.0 / 300.1         299.5      164.4 / 159.3
+=== 3. Realistic Memory-Access Cost Models & 3-Level BJMM Saturation (Key Recovery, DOOM M <= n) ===
+Scheme      2L-BJMM(O(1)) [Mem]   3L-BJMM(O(1)) [Mem]   Oracle-NNS-LB   2L-BJMM(log M)   2L-BJMM(M^1/3)   3L-BJMM(M^1/3)
+----------  -------------------   -------------------   -------------   --------------   --------------   --------------
+HQC-1 v5.1  136.26b [2^39.8]      132.11b [2^34.7]        135.68b        141.23b          140.73b           134.08b
+OHQC-1      147.76b [2^39.8]      142.82b [2^34.7]        147.12b        152.73b          152.22b           144.79b
+HQC-3 v5.1  203.32b [2^44.1]      196.33b [2^40.8]        202.83b        208.46b          208.57b           200.58b
+OHQC-3      218.87b [2^44.1]      211.20b [2^40.8]        218.34b        224.01b          224.12b           215.67b
+HQC-5 v5.1  264.81b [2^44.9]      256.79b [2^44.9]        264.40b        269.97b          270.59b           262.14b
+OHQC-5      282.43b [2^44.9]      273.82b [2^44.9]        281.98b        287.58b          288.20b           279.36b
+
+=== 4. Ciphertext Joint / u-Only ISD Bounds & Complete KEM-Minimum Gain vs FIPS 207 v5.1 ===
+Scheme      3*wr  CT-Joint(BJMM/MAGE/KT17)  CT-uOnly(BJMM/MAGE/KT17)  KEM-Min(MAGE/BJMM/KT17)  Gain vs FIPS 207 v5.1 (0 B wire)
+----------  ----  ------------------------  ------------------------  -----------------------  --------------------------------
+HQC-1 v5.1   228   146.5 / 144.3 /  83.9     153.5 / 152.6 /  84.3     135.0 / 136.3 /  76.2    baseline (1.0x)
+OHQC-1       228   146.5 / 144.3 /  83.9     153.5 / 152.6 /  84.3     144.3 / 146.5 /  81.6    +9.28b MAGE (+10.20b BJMM) / +5.42b q (623x)
+HQC-3 v5.1   342   212.8 / 211.2 / 118.2     228.6 / 227.9 / 122.8     202.3 / 203.3 / 110.6    baseline (1.0x)
+OHQC-3       348   216.2 / 214.7 / 119.8     232.5 / 231.9 / 124.7     214.7 / 216.2 / 118.1    +12.36b MAGE (+12.88b BJMM) / +7.49b q (5,263x)
+HQC-5 v5.1   450   275.9 / 274.2 / 150.7     300.1 / 299.5 / 159.3     263.9 / 264.8 / 142.2    baseline (1.0x)
+OHQC-5       456   279.4 / 277.7 / 152.3     304.0 / 303.5 / 161.3     277.7 / 279.4 / 150.7    +13.78b MAGE (+14.56b BJMM) / +8.56b q (14,048x)
 
 ALL CLASSICAL AND QUANTUM ISD SECURITY BOUNDS VERIFIED.

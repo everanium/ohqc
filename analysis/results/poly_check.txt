@@ -13,9 +13,9 @@ $ python3 analysis/run.py poly_check
   OHQC-3 RS[56,24,33] : g[0..32] exact match (g[0]=56, g[31]=150), t=delta recovered = 400/400, t=delta+1 flagged = 400/400
   OHQC-5 RS[90,32,59] : g[0..58] exact match (g[0]=35, g[57]=208), t=delta recovered = 400/400, t=delta+1 flagged = 400/400
 
-=== 4. Dup_m-RM(1, 7) Uniform-Codeword Tie-Breaking Verification (100,000 Random Codewords) ===
-  OHQC-1 Dup_3-RM(1,7) (p*=0.344935): uniform fail =  93/100000 (0.0930% = 2^-10.07, ref ~2^-10.05) | all-zero fail =  60/100000 (2^-10.70) | 2-way tie win = 21/52 (40.4%)
-  OHQC-3 Dup_5-RM(1,7) (p*=0.363566): uniform fail =  12/100000 (0.0120% = 2^-13.02, ref ~2^-13.88) | all-zero fail =   6/100000 (2^-14.02) | 2-way tie win = 1/7 (14.3%)
-  OHQC-5 Dup_5-RM(1,7) (p*=0.374973): uniform fail =  57/100000 (0.0570% = 2^-10.78, ref ~2^-10.88) | all-zero fail =  48/100000 (2^-11.02) | 2-way tie win = 11/20 (55.0%)
+=== 4. Dup_m-RM(1, 7) Uniform-Codeword Tie-Breaking & Top-2 Soft-Margin Equivariance (100,000 Blocks) ===
+  OHQC-1 Dup_3-RM(1,7) (p*=0.360323): uniform fail =  552/100000 (0.5520% = 2^-7.50 <= Prop6.1.4 2^-7.22) | all-zero =  552/100000 (2^-7.50) | 2-way tie win = 143/287 (49.8%) | equivariance 100%
+  OHQC-3 Dup_5-RM(1,7) (p*=0.379880): uniform fail =  113/100000 (0.1130% = 2^-9.79 <= Prop6.1.4 2^-9.57) | all-zero =  113/100000 (2^-9.79) | 2-way tie win = 29/56 (51.8%) | equivariance 100%
+  OHQC-5 Dup_5-RM(1,7) (p*=0.388463): uniform fail =  409/100000 (0.4090% = 2^-7.93 <= Prop6.1.4 2^-7.72) | all-zero =  409/100000 (2^-7.93) | 2-way tie win = 73/145 (50.3%) | equivariance 100%
 
 ALL C99 CYCLIC RING, GF(2^8), REED-SOLOMON, AND DUP-RM TIE-BREAKING CHECKS PASSED.

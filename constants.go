@@ -1,33 +1,42 @@
 package ohqc
 
 const (
-	Version      = "0.1.3"
+	Version      = "0.2.0"
 	VersionMajor = 0
-	VersionMinor = 1
-	VersionPatch = 3
+	VersionMinor = 2
+	VersionPatch = 0
 
-	// Common KEM byte sizes
+	// Common KEM byte sizes across OHQC-1, OHQC-3, and OHQC-5 (0 extra wire bytes vs FIPS 207 HQC).
 	SecretKeySeedSize = 32
 	SharedSecretSize  = 32
 	SaltSize          = 16
 
-	// OHQC-1 byte sizes (NIST Category 1)
+	// OHQC-1 byte sizes and elevated max-key / quantum-balanced Hamming weights (NIST Category 1, n = 17,669).
 	OHQC1PublicKeySize  = 2241
 	OHQC1CiphertextSize = 4433
 	OHQC1CoinsSize      = 32
 	OHQC1MessageSize    = 16
+	OHQC1Omega          = 73
+	OHQC1OmegaR         = 76
+	OHQC1OmegaE         = 76
 
-	// OHQC-3 byte sizes (NIST Category 3)
+	// OHQC-3 byte sizes and elevated max-key / quantum-balanced Hamming weights (NIST Category 3, n = 35,851).
 	OHQC3PublicKeySize  = 4514
 	OHQC3CiphertextSize = 8978
 	OHQC3CoinsSize      = 40
 	OHQC3MessageSize    = 24
+	OHQC3Omega          = 109
+	OHQC3OmegaR         = 116
+	OHQC3OmegaE         = 116
 
-	// OHQC-5 byte sizes (NIST Category 5)
+	// OHQC-5 byte sizes and elevated max-key / quantum-balanced Hamming weights (NIST Category 5, n = 57,637).
 	OHQC5PublicKeySize  = 7237
 	OHQC5CiphertextSize = 14421
 	OHQC5CoinsSize      = 48
 	OHQC5MessageSize    = 32
+	OHQC5Omega          = 141
+	OHQC5OmegaR         = 152
+	OHQC5OmegaE         = 152
 
 	origamiRounds = 16
 	aontDom0      = uint64(0x4F485143414F4E54)

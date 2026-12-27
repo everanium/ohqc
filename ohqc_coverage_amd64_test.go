@@ -57,13 +57,15 @@ func TestAMD64InternalHelpersCoverage(t *testing.T) {
 	dispatchPolyMulMod(polyOut[:], polyA[:], polyB[:], 32, 2000)
 
 	var rx [4]byte
+	var mg [4]uint16
 	var vw [8]uint64
-	dispatchFHT128Decode(rx[:], vw[:], 0, 0)
+	dispatchFHT128Decode(rx[:], mg[:], vw[:], 0, 0)
 	for _, tierName := range []string{"pclmul", "avx2", "avx512"} {
 		if err := SetTier(tierName); err == nil {
 			var rx64 [1]byte
+			var mg64 [1]uint16
 			var vw128 [128]uint64
-			dispatchFHT128Decode(rx64[:], vw128[:], 1, 64)
+			dispatchFHT128Decode(rx64[:], mg64[:], vw128[:], 1, 64)
 			_ = SetTier("auto")
 		}
 	}
@@ -73,14 +75,23 @@ func TestAMD64InternalHelpersCoverage(t *testing.T) {
 	var msgCustom [10]byte
 	dispatchRSEncode(cwCustom[:], msgCustom[:], 20, 10, 5, rsGen15[:10])
 	dispatchRSDecodeCT(nil, nil, 0, 0, 0)
+	dispatchGMDRSDecodeCT(nil, nil, nil, nil, 0, 0, 0, 0, nil, nil)
 
-	// Exercise non-GFNI vectorized RS BM path directly across AVX2 and PCLMUL modes
+	// Exercise non-GFNI vectorized RS BM and GMD-RS paths directly across AVX2/GFNI/PCLMUL modes
 	var cw [46]byte
 	var msg [16]byte
 	for i := range msg {
 		msg[i] = byte(i + 1)
 	}
 	rsEncodePureGo(cw[:], msg[:], 46, 16, 15, rsGen15[:])
+	var wWords [276]uint64
+	encodeRSRMIntoWords(wWords[:], msg[:], &specOHQC1, cw[:])
+	wWords[3*6] ^= 0xFFFFFFFFFFFFFFFF
+	wWords[3*6+1] ^= 0x0000FFFFFFFFFFFF
+	var rxGMD [46]byte
+	var marginsGMD [46]uint16
+	fht128DecodePureGo(rxGMD[:], marginsGMD[:], wWords[:], 46, 3)
+
 	cw[3] ^= 0x5A
 	var dec [16]byte
 	if hasAVX2 {
@@ -88,11 +99,25 @@ func TestAMD64InternalHelpersCoverage(t *testing.T) {
 		if ok != 1 || dec != msg {
 			t.Fatalf("rsDecodeCTVectorBM(useAVX2=true) failed: ok=%d", ok)
 		}
+		ok = gmdRSDecodeCTVectorAMD64(dec[:], rxGMD[:], marginsGMD[:], wWords[:], 46, 16, 15, 3, rsGen15[:], 1, nil)
+		if ok != 1 || dec != msg {
+			t.Fatalf("gmdRSDecodeCTVectorAMD64(mode=1) failed: ok=%d", ok)
+		}
+		if hasGFNI {
+			ok = gmdRSDecodeCTGFNIAVX2(dec[:], rxGMD[:], marginsGMD[:], wWords[:], 46, 16, 15, 3, rsGen15[:], nil)
+			if ok != 1 || dec != msg {
+				t.Fatalf("gmdRSDecodeCTGFNIAVX2 failed: ok=%d", ok)
+			}
+		}
 	}
 	if hasPCLMUL {
 		ok := rsDecodeCTVectorBM(dec[:], cw[:], 46, 16, 15, false)
 		if ok != 1 || dec != msg {
 			t.Fatalf("rsDecodeCTVectorBM(useAVX2=false) failed: ok=%d", ok)
+		}
+		ok = gmdRSDecodeCTVectorAMD64(dec[:], rxGMD[:], marginsGMD[:], wWords[:], 46, 16, 15, 3, rsGen15[:], 0, nil)
+		if ok != 1 || dec != msg {
+			t.Fatalf("gmdRSDecodeCTVectorAMD64(mode=0) failed: ok=%d", ok)
 		}
 	}
 }

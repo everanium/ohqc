@@ -29,7 +29,7 @@ func scatterSupportCTARM64(words *uint64, wCount int, wIdx *uint32, bitMask *uin
 func scatterButterflyARM64(words *uint64, wCount int, bfMask *uint64, bfTag *uint32, logN, omega int)
 
 //go:noescape
-func fht128DecodeARM64(rxOut *byte, vWords *uint64, n1, mDup int)
+func fht128DecodeARM64(rxOut *byte, marginsOut *uint16, vWords *uint64, n1, mDup int)
 
 //go:noescape
 func rsEncodeARM64(cwOut, msg *byte, k, red int, genTop *byte)
@@ -39,6 +39,9 @@ func gf256MulXorVec64ARM64(dst, src *[64]byte, scalar byte)
 
 //go:noescape
 func gf256MulXorVecARM64(dst, src *byte, scalar byte, chunks16 int)
+
+//go:noescape
+func rmXorPopcntARM64(cw *byte, wWords *uint64, n1, mDup int) uint32
 
 //go:noescape
 func keccakF1600ARM64(state *[25]uint64)
@@ -580,6 +583,7 @@ func dispatchScatterSupportCT(words []uint64, wIdx []uint32, bitMask []uint64, s
 	}
 	if TierCode() == TierARM64 {
 		if wCount > 32 && wCount <= 1024 && omega <= 256 {
+			preGrowKernelStack()
 			scatterSupportARM64ButterflyBody(words, wIdx, bitMask, sc)
 			wipeKernelStack()
 			clobberScratchGPRs()
@@ -605,6 +609,7 @@ func dispatchPolyMulMod(out, a, b []uint64, wCount, nBits int) {
 		return
 	}
 
+	preGrowKernelStack()
 	polyMulModARM64Body(out, a, b, wCount, nBits, m)
 	wipeKernelStack()
 	clobberScratchGPRs()
@@ -729,13 +734,18 @@ func polyMulModARM64Body(out, a, b []uint64, wCount, nBits, m int) {
 	arm64PolyPool.Put(ar)
 }
 
-func dispatchFHT128Decode(rxOut []byte, vWords []uint64, n1, mDup int) {
-	if TierCode() != TierARM64 || n1 <= 0 || mDup <= 0 || len(rxOut) < n1 || len(vWords) < 2*n1*mDup {
-		fht128DecodePureGo(rxOut, vWords, n1, mDup)
+func dispatchFHT128Decode(rxOut []byte, marginsOut []uint16, vWords []uint64, n1, mDup int) {
+	if n1 <= 0 || mDup <= 0 || len(rxOut) < n1 || len(marginsOut) < n1 || len(vWords) < 2*n1*mDup {
+		fht128DecodePureGo(rxOut, marginsOut, vWords, n1, mDup)
 		clobberScratchGPRs()
 		return
 	}
-	fht128DecodeARM64(&rxOut[0], &vWords[0], n1, mDup)
+	if TierCode() >= TierARM64 && hasARM64 && mDup <= 63 {
+		fht128DecodeARM64(&rxOut[0], &marginsOut[0], &vWords[0], n1, mDup)
+		return
+	}
+	fht128DecodePureGo(rxOut, marginsOut, vWords, n1, mDup)
+	clobberScratchGPRs()
 }
 
 var kRSGenTop32_15 = [32]byte{
@@ -779,8 +789,10 @@ func dispatchRSEncode(cwOut, msg []byte, n1, k, delta int, genPoly []byte) {
 }
 
 func rsDecodeCTVectorBMARM64(msgOut, rx []byte, n1, k, delta int) uint32 {
+	preGrowKernelStack()
 	res := rsDecodeCTVectorBMARM64Body(msgOut, rx, n1, k, delta)
 	wipeKernelStack()
+	clobberScratchGPRs()
 	return res
 }
 
@@ -927,6 +939,229 @@ func dispatchRSDecodeCT(msgOut, rx []byte, n1, k, delta int) uint32 {
 		return res
 	}
 	return rsDecodeCTVectorBMARM64(msgOut, rx, n1, k, delta)
+}
+
+func gmdRSDecodeCTVectorARM64(msgOut, rx []byte, margins []uint16, wWords []uint64, n1, k, delta, mDup int, genPoly []byte, sc *kemScratch) uint32 {
+	preGrowKernelStack()
+	res := gmdRSDecodeCTVectorARM64Body(msgOut, rx, margins, wWords, n1, k, delta, mDup, genPoly, sc)
+	wipeKernelStack()
+	clobberScratchGPRs()
+	return res
+}
+
+//go:noinline
+func gmdRSDecodeCTVectorARM64Body(msgOut, rx []byte, margins []uint16, wWords []uint64, n1, k, delta, mDup int, genPoly []byte, sc *kemScratch) uint32 {
+	if sc == nil {
+		sc = acquireKEMScratch()
+		defer releaseKEMScratch(sc, nil)
+	}
+	twoD := 2 * delta
+	nChunks16 := (n1 + 15) / 16
+
+	order := sc.order[:n1]
+	for u := 0; u < n1; u++ {
+		order[u] = (uint32(margins[u]) << 16) | (uint32(u) << 8) | uint32(rsAlphaPow[u])
+	}
+	batcherSortU32CT(order)
+
+	syn := &sc.gmdSyn
+	gamma := &sc.gmdGamma
+	xi := &sc.gmdXi
+	cPoly := &sc.gmdCPoly
+	bPoly := &sc.gmdBPoly
+	tPoly := &sc.gmdTPoly
+	psi := &sc.gmdPsi
+	omega := &sc.gmdOmega
+	evalC := &sc.gmdEvalC
+	numV := &sc.gmdNumV
+	denV := &sc.gmdDenV
+	corr := &sc.gmdCorr
+	synReVec := &sc.gmdSynRe
+	cwCand := &sc.gmdCWCand
+	mpCand := &sc.gmdMPCand
+	bestMsg := &sc.gmdBestMsg
+
+	clear(syn[:])
+	for u := 0; u < n1; u++ {
+		gf256MulXorVec64ARM64(syn, &rsSynPowVec[u], rx[u])
+	}
+	clear(syn[twoD:])
+
+	clear(gamma[:])
+	gamma[0] = 1
+	bestDist := uint32(0xFFFFFFFF)
+	clear(bestMsg[:])
+	var anyOk uint32
+
+	for s := 0; s <= twoD; s += 2 {
+		if s >= 2 {
+			x0 := byte(order[s-2] & 0xFF)
+			x1 := byte(order[s-1] & 0xFF)
+			for i := s - 1; i >= 1; i-- {
+				gamma[i] ^= gf256MulCT(gamma[i-1], x0)
+			}
+			for i := s; i >= 1; i-- {
+				gamma[i] ^= gf256MulCT(gamma[i-1], x1)
+			}
+		}
+
+		// Modified syndromes xi = (gamma * syn) mod X^twoD
+		clear(xi[:])
+		*tPoly = *syn
+		for t := 0; t <= s; t++ {
+			gf256MulXorVec64ARM64(xi, tPoly, gamma[t])
+			for i := twoD - 1; i > 0; i-- {
+				tPoly[i] = tPoly[i-1]
+			}
+			tPoly[0] = 0
+		}
+		clear(xi[twoD:])
+
+		// Constant-time Berlekamp-Massey on xi[s .. twoD-1] (rem = twoD - s steps)
+		rem := twoD - s
+		clear(cPoly[:])
+		clear(bPoly[:])
+		cPoly[0] = 1
+		bPoly[0] = 1
+		var lErr uint32
+		bVal := byte(1)
+
+		for n := 0; n < rem; n++ {
+			d := xi[s+n]
+			for i := 1; i <= n; i++ {
+				leMask := -byte(uint32(int32(i-1-int(lErr))>>31) & 1)
+				d ^= gf256MulCT(cPoly[i], xi[s+n-i]) & leMask
+			}
+
+			*tPoly = *cPoly
+			coef := gf256MulCT(d, gf256InvCT(bVal))
+			for i := rem; i > 0; i-- {
+				bPoly[i] = bPoly[i-1]
+			}
+			bPoly[0] = 0
+
+			gf256MulXorVec64ARM64(cPoly, bPoly, coef)
+
+			dNonZero := byte((uint32(d) | (0 - uint32(d))) >> 31)
+			twoLLeN := byte(uint32(int32(int(2*lErr)-1-n)>>31) & 1)
+			swapCond := dNonZero & twoLLeN
+			swapMask := -swapCond
+			swapMask32 := -uint32(swapCond)
+			for i := 0; i <= rem; i++ {
+				bPoly[i] = (bPoly[i] &^ swapMask) | (tPoly[i] & swapMask)
+			}
+			newL := uint32(n+1) - lErr
+			lErr = (lErr &^ swapMask32) | (newL & swapMask32)
+			bVal = (bVal &^ swapMask) | (d & swapMask)
+		}
+
+		// Combined errata locator psi = gamma * cPoly (deg <= twoD <= 58)
+		clear(psi[:])
+		*tPoly = *cPoly
+		for i := 0; i <= s; i++ {
+			gf256MulXorVec64ARM64(psi, tPoly, gamma[i])
+			if i < s {
+				for j := twoD; j > 0; j-- {
+					tPoly[j] = tPoly[j-1]
+				}
+				tPoly[0] = 0
+			}
+		}
+		totalDeg := uint32(s) + lErr
+
+		// Errata evaluator omega = (psi * syn mod X^twoD) mod X^totalDeg
+		clear(omega[:])
+		*tPoly = *syn
+		for t := 0; t < twoD; t++ {
+			gf256MulXorVec64ARM64(omega, tPoly, psi[t])
+			for i := twoD - 1; i > 0; i-- {
+				tPoly[i] = tPoly[i-1]
+			}
+			tPoly[0] = 0
+		}
+		for j := 0; j < twoD; j++ {
+			ltMask := -byte(uint32(int32(j-int(totalDeg))>>31) & 1)
+			omega[j] &= ltMask
+		}
+		clear(omega[twoD:])
+
+		// Degree-twoD vectorized NEON VTBL Chien & Forney evaluation
+		clear(evalC[:])
+		clear(numV[:])
+		clear(denV[:])
+		for i := 0; i <= twoD; i++ {
+			gf256MulXorVecARM64(&evalC[0], &rsXInvPowVec[i][0], psi[i], nChunks16)
+		}
+		for j := 0; j < twoD; j++ {
+			gf256MulXorVecARM64(&numV[0], &rsXInvPowVec[j][0], omega[j], nChunks16)
+		}
+		for i := 1; i < twoD; i += 2 {
+			gf256MulXorVecARM64(&denV[0], &rsXInvPowVec[i-1][0], psi[i], nChunks16)
+		}
+
+		var rootsFound, denZero uint32
+		for u := 0; u < n1; u++ {
+			ec := evalC[u]
+			isRoot := uint32(1) ^ ((uint32(ec) | (0 - uint32(ec))) >> 31)
+			rootsFound += isRoot
+
+			dn := denV[u]
+			denIsZero := uint32(1) ^ ((uint32(dn) | (0 - uint32(dn))) >> 31)
+			denZero |= isRoot & denIsZero
+
+			errMag := gf256MulCT(numV[u], gf256InvCT(dn))
+			applyMask := -byte(isRoot & (1 ^ denIsZero))
+			corr[u] = rx[u] ^ (errMag & applyMask)
+		}
+
+		// Vectorized NEON VTBL re-syndrome verification
+		clear(synReVec[:])
+		for u := 0; u < n1; u++ {
+			gf256MulXorVec64ARM64(synReVec, &rsSynPowVec[u], corr[u])
+		}
+		var synRe byte
+		for j := 0; j < twoD; j++ {
+			synRe |= synReVec[j]
+		}
+
+		degOk := uint32(int32(int(2*lErr)-1-rem)>>31) & 1
+		cntDiff := rootsFound ^ totalDeg
+		cntOk := uint32(1) ^ ((cntDiff | (0 - cntDiff)) >> 31)
+		denOk := uint32(1) ^ denZero
+		synOk := uint32(1) ^ ((uint32(synRe) | (0 - uint32(synRe))) >> 31)
+		trialOk := degOk & cntOk & denOk & synOk
+
+		copyBytesScalar(mpCand[:k], corr[n1-k:n1])
+		dispatchRSEncode(cwCand[:n1], mpCand[:k], n1, k, delta, genPoly)
+		dist := rmXorPopcntARM64(&cwCand[0], &wWords[0], n1, mDup)
+
+		badMask := uint32(0) - (1 ^ trialOk)
+		effDist := dist | badMask
+		better := uint32(int64(uint64(effDist)-uint64(bestDist))>>63) & 1 & trialOk
+		selMask := -byte(better)
+		selMask32 := -better
+		for i := 0; i < k; i++ {
+			bestMsg[i] = (bestMsg[i] &^ selMask) | (mpCand[i] & selMask)
+		}
+		bestDist = (bestDist &^ selMask32) | (effDist & selMask32)
+		anyOk |= trialOk
+	}
+
+	copyBytesScalar(msgOut[:k], bestMsg[:k])
+	scrubGMDScratch(sc)
+	runtime.KeepAlive(sc)
+	return anyOk
+}
+
+func dispatchGMDRSDecodeCT(msgOut, rx []byte, margins []uint16, wWords []uint64, n1, k, delta, mDup int, genPoly []byte, sc *kemScratch) uint32 {
+	twoD := 2 * delta
+	if TierCode() != TierARM64 || k <= 0 || delta <= 0 || twoD > 58 || n1 > 90 || n1 <= k || mDup <= 0 ||
+		len(msgOut) < k || len(rx) < n1 || len(margins) < n1 || len(wWords) < 2*n1*mDup || len(genPoly) < n1-k {
+		res := gmdRSDecodeCTPureGo(msgOut, rx, margins, wWords, n1, k, delta, mDup, genPoly, sc)
+		clobberScratchGPRs()
+		return res
+	}
+	return gmdRSDecodeCTVectorARM64(msgOut, rx, margins, wWords, n1, k, delta, mDup, genPoly, sc)
 }
 
 func dispatchKeccakF1600(state *[25]uint64) {

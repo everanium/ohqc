@@ -235,9 +235,10 @@ func TestFusedKernelsLeaveNoSecretInFrame(t *testing.T) {
 
 			rmWords := new([276]uint64)
 			fhtRX := new([46]byte)
+			fhtMargins := new([46]uint16)
 			encodeRSRMIntoWords(rmWords[:], rsMsg[:], &specOHQC1, rsCW[:])
 			if written := captureOHQCFrameAndRegResidue(func() {
-				dispatchFHT128Decode(fhtRX[:], rmWords[:], 46, 3)
+				dispatchFHT128Decode(fhtRX[:], fhtMargins[:], rmWords[:], 46, 3)
 			}, res); written == 0 {
 				t.Fatalf("[%s] dispatchFHT128Decode: probe missed stack window", tier)
 			}
@@ -252,6 +253,16 @@ func TestFusedKernelsLeaveNoSecretInFrame(t *testing.T) {
 			}
 			if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(rsCW[:], rsDec[:])); found {
 				t.Fatalf("[%s] dispatchRSDecodeCT leaked word %#016x at offset %d", tier, word, off)
+			}
+
+			gmdDec := new([16]byte)
+			if written := captureOHQCFrameAndRegResidue(func() {
+				_ = dispatchGMDRSDecodeCT(gmdDec[:], fhtRX[:], fhtMargins[:], rmWords[:], 46, 16, 15, 3, rsGen15[:], nil)
+			}, res); written == 0 {
+				t.Fatalf("[%s] dispatchGMDRSDecodeCT: probe missed stack window", tier)
+			}
+			if word, off, found := scanForOHQCWords(res, bytesToNonZeroWords(fhtRX[:], gmdDec[:])); found {
+				t.Fatalf("[%s] dispatchGMDRSDecodeCT leaked word %#016x at offset %d", tier, word, off)
 			}
 
 			// 4. OrigamiDerive, OrigamiAONT / OrigamiAONTInv, and KEM Encaps / Decaps

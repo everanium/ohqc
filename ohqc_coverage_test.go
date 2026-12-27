@@ -282,8 +282,8 @@ func TestPublicAPIWrappersAndEdgeCases(t *testing.T) {
 		}
 	}
 
-	// Exercise division-free Knuth Batcher sort across edge, non-power-of-two, duplicate, and OHQC weight lengths
-	for _, n := range []int{0, 1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 66, 67, 75, 76, 100, 101, 114, 131, 132, 149, 150} {
+	// Exercise division-free Knuth Batcher sort across edge, non-power-of-two, duplicate, RS block, and OHQC-M weight lengths
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 46, 56, 66, 67, 73, 75, 76, 90, 100, 101, 109, 114, 116, 131, 132, 141, 149, 150, 152} {
 		arr := make([]uint32, n)
 		st := uint32(0x9E3779B9) ^ uint32(n*257)
 		for i := 0; i < n; i++ {

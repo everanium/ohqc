@@ -67,9 +67,9 @@ var (
 		topMask:    0x1f,
 		uBytes:     2209,
 		unusedMask: 0xe0,
-		omega:      67,
-		omegaR:     76,
-		omegaE:     76,
+		omega:      OHQC1Omega,
+		omegaR:     OHQC1OmegaR,
+		omegaE:     OHQC1OmegaE,
 		n1:         46,
 		k:          16,
 		delta:      15,
@@ -91,9 +91,9 @@ var (
 		topMask:    0x7ff,
 		uBytes:     4482,
 		unusedMask: 0xf8,
-		omega:      101,
-		omegaR:     114,
-		omegaE:     114,
+		omega:      OHQC3Omega,
+		omegaR:     OHQC3OmegaR,
+		omegaE:     OHQC3OmegaE,
 		n1:         56,
 		k:          24,
 		delta:      16,
@@ -115,9 +115,9 @@ var (
 		topMask:    0x1fffffffff,
 		uBytes:     7205,
 		unusedMask: 0xe0,
-		omega:      132,
-		omegaR:     150,
-		omegaE:     150,
+		omega:      OHQC5Omega,
+		omegaR:     OHQC5OmegaR,
+		omegaE:     OHQC5OmegaE,
 		n1:         90,
 		k:          32,
 		delta:      29,
@@ -240,25 +240,43 @@ type kemScratch struct {
 	bfMask     [1024]uint64
 	bfTag      [1024]uint32
 	bfDist     [256]uint32
+	order      [96]uint32
+	margins    [96]uint16
 	raw1       [7208]byte
 	raw2       [7208]byte
 	raw3       [7208]byte
 	raw4       [7208]byte
 	eCtx       [14500]byte
-	stream     [3840]byte
+	stream     [6400]byte
 	transcript [16384]byte
 	cw         [96]byte
 	rx         [96]byte
+	gmdSyn     [64]byte
+	gmdGamma   [64]byte
+	gmdXi      [64]byte
+	gmdCPoly   [64]byte
+	gmdBPoly   [64]byte
+	gmdTPoly   [64]byte
+	gmdPsi     [64]byte
+	gmdOmega   [64]byte
+	gmdEvalC   [96]byte
+	gmdNumV    [96]byte
+	gmdDenV    [96]byte
+	gmdCorr    [96]byte
+	gmdSynRe   [64]byte
+	gmdCWCand  [96]byte
+	gmdMPCand  [32]byte
+	gmdBestMsg [32]byte
 }
 
 // Immutable precomputed GF(2^8) root-power and inverse-root-power tables for vectorized RS decode.
 var (
 	rsSynPowVec  [90][64]byte
-	rsXInvPowVec [60][96]byte
+	rsXInvPowVec [64][96]byte
 )
 
 func init() {
-	for j := 0; j < 60; j++ {
+	for j := 0; j < 64; j++ {
 		aj := rsAlphaPow[j+1]
 		p := byte(1)
 		for u := 0; u < 90; u++ {
@@ -273,15 +291,32 @@ func init() {
 		}
 		xInv := rsAlphaPow[idx]
 		p := byte(1)
-		for i := 0; i < 60; i++ {
+		for i := 0; i < 64; i++ {
 			rsXInvPowVec[i][u] = p
 			p = gf256MulCT(p, xInv)
 		}
 	}
 }
 
-func acquireKEMScratch() *kemScratch {
-	return kemScratchPool.Get().(*kemScratch)
+func scrubGMDScratch(sc *kemScratch) {
+	clear(sc.order[:])
+	clear(sc.margins[:])
+	clear(sc.gmdSyn[:])
+	clear(sc.gmdGamma[:])
+	clear(sc.gmdXi[:])
+	clear(sc.gmdCPoly[:])
+	clear(sc.gmdBPoly[:])
+	clear(sc.gmdTPoly[:])
+	clear(sc.gmdPsi[:])
+	clear(sc.gmdOmega[:])
+	clear(sc.gmdEvalC[:])
+	clear(sc.gmdNumV[:])
+	clear(sc.gmdDenV[:])
+	clear(sc.gmdCorr[:])
+	clear(sc.gmdSynRe[:])
+	clear(sc.gmdCWCand[:])
+	clear(sc.gmdMPCand[:])
+	clear(sc.gmdBestMsg[:])
 }
 
 func releaseKEMScratch(sc *kemScratch, spec *paramSpec) {
@@ -304,16 +339,23 @@ func releaseKEMScratch(sc *kemScratch, spec *paramSpec) {
 		clear(sc.raw4[:spec.vBytes])
 		eCtxUsed := len(spec.nameBytes) + 32 + 16 + 2*spec.uBytes
 		clear(sc.eCtx[:eCtxUsed])
-		clear(sc.stream[:24*spec.omegaR])
+		maxOmega := max(spec.omega, spec.omegaR, spec.omegaE)
+		clear(sc.stream[:40*maxOmega])
 		clear(sc.cw[:spec.n1])
 		clear(sc.rx[:spec.n1])
+		scrubGMDScratch(sc)
 	} else {
 		clear(sc.bfMask[:])
 		clear(sc.bfTag[:])
 		clear(sc.bfDist[:])
+		scrubGMDScratch(sc)
 	}
 	runtime.KeepAlive(sc)
 	kemScratchPool.Put(sc)
+}
+
+func acquireKEMScratch() *kemScratch {
+	return kemScratchPool.Get().(*kemScratch)
 }
 
 var kemScratchPool = sync.Pool{
@@ -882,7 +924,7 @@ func expandHInto(hWords []uint64, seedPK []byte, spec *paramSpec, sc *kemScratch
 }
 
 func sampleFixedWeightScratch(words []uint64, domainTag string, seed, ctx []byte, n, omega, wCount int, sc *kemScratch) {
-	need := 24 * omega
+	need := 40 * omega
 	var stream []byte
 	var posBuf [160]uint32
 	var wIdxBuf [160]uint32
@@ -914,7 +956,7 @@ func sampleFixedWeightScratch(words []uint64, domainTag string, seed, ctx []byte
 
 	for k := 0; k < omega; k++ {
 		m := uint64(n - omega + k)
-		r := uint32(multiplyHigh192(stream[k*24:k*24+24], m+1))
+		r := uint32(multiplyHigh320(stream[k*40:k*40+40], m+1))
 		var found uint32
 		for j := 0; j < k; j++ {
 			diff := pos[j] ^ r
@@ -1216,10 +1258,11 @@ func decapsExpandedBody(ssOut *[32]byte, hWords, sWords, yWords []uint64, pkDige
 	}
 
 	rx := sc.rx[:spec.n1]
-	dispatchFHT128Decode(rx, wWords, spec.n1, spec.mDup)
+	margins := sc.margins[:spec.n1]
+	dispatchFHT128Decode(rx, margins, wWords, spec.n1, spec.mDup)
 
 	var mp, m [32]byte
-	rsOk := dispatchRSDecodeCT(mp[:spec.k], rx, spec.n1, spec.k, spec.delta)
+	rsOk := dispatchGMDRSDecodeCT(mp[:spec.k], rx, margins, wWords, spec.n1, spec.k, spec.delta, spec.mDup, spec.rsGen, sc)
 	_ = origamiAONTInvBytes(m[:spec.k], mp[:spec.k], spec.nameBytes, pkDigest, salt)
 
 	// Unconditional FO re-encryption
@@ -2095,10 +2138,10 @@ func SelfTest() error {
 		0x40, 0x9c, 0x41, 0x67, 0x1b, 0x9d, 0x65, 0xb7,
 	}
 	wantSS := [32]byte{
-		0x90, 0x04, 0x4f, 0x91, 0xf1, 0xa8, 0x22, 0xed,
-		0x21, 0x3c, 0xeb, 0x1d, 0x54, 0x1b, 0x46, 0xa3,
-		0x8b, 0xb2, 0xcd, 0x69, 0xe9, 0xe3, 0x4d, 0x7b,
-		0x50, 0xff, 0x0a, 0xcd, 0xb9, 0x34, 0xe5, 0x26,
+		0x8b, 0xf9, 0xb4, 0xc2, 0xdd, 0xb6, 0xf0, 0x74,
+		0x7e, 0x2d, 0xdc, 0xba, 0xcd, 0xea, 0xb5, 0x2f,
+		0xb2, 0x92, 0x77, 0xf9, 0xc1, 0x91, 0x51, 0x86,
+		0xf3, 0xa4, 0x29, 0x33, 0xd1, 0x60, 0xb5, 0x3c,
 	}
 	defer func() {
 		Zeroize(dkSeed[:])

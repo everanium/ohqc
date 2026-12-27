@@ -19,7 +19,6 @@ binaries remain in the working tree.
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -35,11 +34,27 @@ CBIN = BUILD / "gf2_poly_check"
 
 
 def cleanup_build() -> None:
-    """Safely remove temporary C/Go build artifacts under analysis/build."""
-    if BUILD.exists():
-        resolved = BUILD.resolve()
-        resolved.relative_to(HERE.resolve())
-        shutil.rmtree(resolved)
+    """Safely remove temporary C/Go build and bytecode artifacts under analysis/."""
+    here_resolved = HERE.resolve()
+    for target_dir in (BUILD, HERE / "__pycache__", PY / "__pycache__"):
+        if not target_dir.exists():
+            continue
+        resolved = target_dir.resolve()
+        assert resolved.is_absolute(), f"refusing non-absolute cleanup path: {resolved}"
+        resolved.relative_to(here_resolved)
+        print(f"[cleanup] removing {resolved}", flush=True)
+        for cur, dirs, files in os.walk(resolved, topdown=False, followlinks=False):
+            cur_p = Path(cur).resolve()
+            cur_p.relative_to(here_resolved)
+            for fname in files:
+                fpath = cur_p / fname
+                fpath.resolve().relative_to(here_resolved)
+                fpath.unlink()
+            for dname in dirs:
+                dpath = cur_p / dname
+                dpath.resolve().relative_to(here_resolved)
+                dpath.rmdir()
+        resolved.rmdir()
 
 
 def sh(cmd, out, env=None):
@@ -56,7 +71,7 @@ def sh(cmd, out, env=None):
 
 
 def py(script, *args):
-    return [sys.executable, str(PY / script), *map(str, args)]
+    return [sys.executable, "-B", str(PY / script), *map(str, args)]
 
 
 def prepare(need_go=False, need_c=False):
@@ -107,17 +122,17 @@ CHECKS = {
         c_dfr_model2,
         False,
         False,
-        "Model 1 vs Model 2 (Bitzer et al. EUROCRYPT 2026) DFR & Lemma 6.2 tie-breaking (A)",
+        "Soft-Margin GMD-RS & BM-RS Certified Model-2 DFR, ML union bound & equivariance (A)",
         "25 s",
-        "15 s",
+        "12 s",
     ),
     "isd_bounds": (
         c_isd_bounds,
         False,
         False,
-        "classical & quantum ISD bounds (Prange, Dumer, asymmetric BJMM, MAGE-Stern, KT17) (B)",
+        "OHQC-M vs FIPS 207 v5.1 classical & quantum ISD bounds (Prange, Dumer, BJMM, MAGE, KT17) (B)",
         "18 s",
-        "4 s",
+        "5 s",
     ),
     "origami_2adic": (
         c_origami_2adic,
@@ -131,7 +146,7 @@ CHECKS = {
         c_sampler_tv,
         False,
         False,
-        "192-bit Floyd rational TV distance (< 2^-168) & Knuth 0-1 Batcher sort proof (D)",
+        "320-bit Floyd rational TV distance (< 2^-296) & Knuth 0-1 Batcher sort proof (D)",
         "1 s",
         "1 s",
     ),
@@ -139,7 +154,7 @@ CHECKS = {
         c_poly_check,
         False,
         True,
-        "C99 GF(2)[X]/(X^n-1) Karatsuba/Toom-3 headroom, GF(2^8), RS & 100k Dup-RM ties (E)",
+        "C99 GF(2)[X]/(X^n-1) Karatsuba/Toom-3 headroom, GF(2^8), RS & 100k Dup-RM Top-2 margins (E)",
         "1 s",
         "1 s",
     ),
