@@ -24,7 +24,7 @@
 // Fixed-weight support sets are sampled via a 320-bit division-free
 // constant-time Robert Floyd sampler (floor(U * bound / 2^320), 40 bytes per
 // coordinate, zero hardware divisions, per-vector total variation distance
-// <= 2^-299.61 < 2^-296 and joint 3-vector TV <= 2^-298.03), omega-sized Knuth
+// <= 2^-299.61 < 2^-296 and joint 3-vector TV <= 2^-298.02), omega-sized Knuth
 // Batcher odd-even merge sorting, and hybrid constant-time Step 3 word scatter
 // (9/10-stage 512/1024-slot coalesced monotone Nassimi-Sahni butterfly routing
 // on purego and arm64 NEON; 100% register-resident ZMM/YMM/XMM word
@@ -41,10 +41,10 @@
 // The package provides three NIST security categories:
 //
 //   - OHQC-1 (Category 1, n = 17,669, omega = 73, omega_r = omega_e = 76,
-//     RS[46, 16, 31] + Dup_3-RM(1,7), Certified Model-2 GMD-RS DFR <= 2^-138.53):
+//     RS[46, 16, 31] + Dup_3-RM(1,7), Certified Model-2 GMD-RS DFR <= 2^-138.52):
 //     2,241 B public key, 4,433 B ciphertext, 32 B secret seed, 32 B shared secret.
 //   - OHQC-3 (Category 3, n = 35,851, omega = 109, omega_r = omega_e = 116,
-//     RS[56, 24, 33] + Dup_5-RM(1,7), Certified Model-2 GMD-RS DFR <= 2^-204.58):
+//     RS[56, 24, 33] + Dup_5-RM(1,7), Certified Model-2 GMD-RS DFR <= 2^-204.57):
 //     4,514 B public key, 8,978 B ciphertext, 32 B secret seed, 32 B shared secret.
 //   - OHQC-5 (Category 5, n = 57,637, omega = 141, omega_r = omega_e = 152,
 //     RS[90, 32, 59] + Dup_5-RM(1,7), Certified Model-2 GMD-RS DFR <= 2^-263.31):

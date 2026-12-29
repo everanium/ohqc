@@ -1,10 +1,10 @@
 package ohqc
 
 const (
-	Version      = "0.2.0"
+	Version      = "0.2.1"
 	VersionMajor = 0
 	VersionMinor = 2
-	VersionPatch = 0
+	VersionPatch = 1
 
 	// Common KEM byte sizes across OHQC-1, OHQC-3, and OHQC-5 (0 extra wire bytes vs FIPS 207 HQC).
 	SecretKeySeedSize = 32

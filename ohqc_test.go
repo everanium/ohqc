@@ -28,7 +28,7 @@ var raceEnabled = func() bool {
 }()
 
 func TestVersionAndConstants(t *testing.T) {
-	if Version != "0.2.0" || VersionMajor != 0 || VersionMinor != 2 || VersionPatch != 0 {
+	if Version != "0.2.1" || VersionMajor != 0 || VersionMinor != 2 || VersionPatch != 1 {
 		t.Fatalf("unexpected version %s (%d.%d.%d)", Version, VersionMajor, VersionMinor, VersionPatch)
 	}
 	if SecretKeySeedSize != 32 || SharedSecretSize != 32 || SaltSize != 16 {

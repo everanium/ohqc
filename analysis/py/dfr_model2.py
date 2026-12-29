@@ -12,9 +12,9 @@ for OHQC-1, OHQC-3, and OHQC-5 (OHQC-M weights + Soft-Margin GMD-RS):
      Bounds P_DFR <= P_Forney_fail + P_ML_disp via gauge-rescaled ldexp complex
      Cauchy contour integration + Chernoff envelope and the global concatenated
      Maximum-Likelihood displacement union bound (P_ML_disp <= 2^-256.94 /
-     2^-293.12 / 2^-485.77), certifying:
-       - OHQC-1 (73/76, 76): Certified GMD-RS Model 2 DFR <= 2^-138.53 (< 2^-128)
-       - OHQC-3 (109/116, 116): Certified GMD-RS Model 2 DFR <= 2^-204.58 (< 2^-192)
+     2^-293.12 / 2^-485.76), certifying:
+       - OHQC-1 (73/76, 76): Certified GMD-RS Model 2 DFR <= 2^-138.52 (< 2^-128)
+       - OHQC-3 (109/116, 116): Certified GMD-RS Model 2 DFR <= 2^-204.57 (< 2^-192)
        - OHQC-5 (141/152, 152): Certified GMD-RS Model 2 DFR <= 2^-263.31 (< 2^-256).
   3. Machine-verified coset equivariance of inner (rx, margin) across all 256
      Dup_m-RM(1, 7) codewords (including forced 2-way/multi-way ties margin == 0)
@@ -1135,9 +1135,9 @@ def main() -> None:
         pmf_cache[mult] = single_block_margin_ub(mult)
 
     ohqc_params = [
-        ("OHQC-1", 17669, 73, 76, 76, 46, 16, 15, 3, -128.0, -138.53, -256.94, -330.0),
-        ("OHQC-3", 35851, 109, 116, 116, 56, 24, 16, 5, -192.0, -204.58, -293.12, -350.0),
-        ("OHQC-5", 57637, 141, 152, 152, 90, 32, 29, 5, -256.0, -263.31, -485.77, -405.0),
+        ("OHQC-1", 17669, 73, 76, 76, 46, 16, 15, 3, -128.0, -138.52, -256.94, -330.0),
+        ("OHQC-3", 35851, 109, 116, 116, 56, 24, 16, 5, -192.0, -204.57, -293.12, -350.0),
+        ("OHQC-5", 57637, 141, 152, 152, 90, 32, 29, 5, -256.0, -263.31, -485.76, -405.0),
     ]
 
     v51_baselines = [
@@ -1199,9 +1199,12 @@ def main() -> None:
         assert abs(l_cert - ref_gmd) < 0.25, f"{name} Certified DFR {l_cert:.2f} drifted from {ref_gmd:.2f}"
         assert abs(l_ml - ref_ml) < 0.25, f"{name} ML union bound {l_ml:.2f} drifted from {ref_ml:.2f}"
 
+        lf_ub = math.ceil(l_forney * 100.0) / 100.0
+        lm_ub = math.ceil(l_ml * 100.0) / 100.0
+        lc_ub = math.ceil(l_cert * 100.0) / 100.0
         print(
             f"{name:10s}   {vp_m1:6.1f} -> {vp_m2:6.1f}   {var_m1:7.1f} -> {var_m2:7.1f}   "
-            f"2^{ldfr_hd_m2:7.2f}   2^{l_forney:8.2f}      2^{l_ml:8.2f}    2^{l_cert:8.2f}      < 2^{int(ceiling)} (PASS)"
+            f"2^{ldfr_hd_m2:7.2f}   2^{lf_ub:8.2f}      2^{lm_ub:8.2f}    2^{lc_ub:8.2f}      < 2^{int(ceiling)} (PASS)"
         )
 
     print("\n=== 3. Machine-Verified Inner Top-2 Margin & Full Soft-Margin GMD-RS Coset Equivariance ===")

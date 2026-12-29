@@ -12,9 +12,9 @@ Profile      Var(x*r2) M1->M2    Trunc Var (M1->M2)    M2 BM-RS    GMD Forney UB
 HQC-1 v5.1   3035.4 -> 1403.3    3991.3 ->  2980.9   2^-127.91   (hard-decision FIPS 207 v5.1 baseline)
 HQC-3 v5.1   6501.4 -> 3281.9    8292.9 ->  6539.6   2^-196.40   (hard-decision FIPS 207 v5.1 baseline)
 HQC-5 v5.1   10787.3 -> 5736.6   13499.6 -> 10980.7   2^-256.97   (hard-decision FIPS 207 v5.1 baseline)
-OHQC-1       3172.6 -> 1569.0    4071.4 ->  3177.8   2^ -82.29   2^ -138.53      2^ -256.94    2^ -138.53      < 2^-128 (PASS)
-OHQC-3       6795.5 -> 3679.8    8442.9 ->  6949.8   2^-122.49   2^ -204.58      2^ -293.12    2^ -204.58      < 2^-192 (PASS)
-OHQC-5       11177.9 -> 6297.6   13683.4 -> 11512.8   2^-161.53   2^ -263.31      2^ -485.77    2^ -263.31      < 2^-256 (PASS)
+OHQC-1       3172.6 -> 1569.0    4071.4 ->  3177.8   2^ -82.29   2^ -138.52      2^ -256.94    2^ -138.52      < 2^-128 (PASS)
+OHQC-3       6795.5 -> 3679.8    8442.9 ->  6949.8   2^-122.49   2^ -204.57      2^ -293.12    2^ -204.57      < 2^-192 (PASS)
+OHQC-5       11177.9 -> 6297.6   13683.4 -> 11512.8   2^-161.53   2^ -263.31      2^ -485.76    2^ -263.31      < 2^-256 (PASS)
 
 === 3. Machine-Verified Inner Top-2 Margin & Full Soft-Margin GMD-RS Coset Equivariance ===
   OHQC-1 (RS[46,16,31], t_hard=15, 16 even GMD trials): beyond-hard 22-err rescue = 8/8, coset equivariance = 16/16 (PASS)
