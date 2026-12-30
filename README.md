@@ -5,12 +5,13 @@ Go + Assembly reference implementation of the **OHQC** post-quantum key encapsul
 2. **Origami-512 & `OrigamiDerive` Dual-Stream Symmetric Layer**: 16-round 512-bit invertible permutation combining single-cycle 2-adic `tstep64(x) = x + ((x * x) | c)` (`(c & 5) == 5`), 64-bit bit-reversal, involutive `fold1d` and pair-hyperplane-crease reflections, and 3-stage 8-lane ARX butterflies, XOR-combined with domain-separated SHAKE256 (FIPS 202).
 3. **Origami-AONT Wide-Block Pre-Conditioning & Dual Blinded FO Verification**: Keyed Feistel + `fold1d` all-or-nothing bijection over 128-bit (OHQC-1), 192-bit (OHQC-3), and 256-bit (OHQC-5) message payloads, paired with unconditional Fujisaki-Okamoto re-encryption and dual blinded ciphertext accumulators (Origami-512 + SHAKE256) hardened against partial-codeword and side-channel distinguishers.
 
-Companion C99 + Assembly reference library: **[everanium/ohqc-c](https://github.com/everanium/ohqc-c)**. Pure-FIPS 202 companion libraries: **[everanium/hqc](https://github.com/everanium/hqc)** (Go) and **[everanium/hqc-c](https://github.com/everanium/hqc-c)** (C99).
+Paper (Preprint): **[OHQC, OHQC-OML, and Origami-512 (Zenodo DOI: 10.5281/zenodo.25777781)](https://doi.org/10.5281/zenodo.25777781)**. Companion C99 + Assembly reference library: **[everanium/ohqc-c](https://github.com/everanium/ohqc-c)**. Pure-FIPS 202 companion libraries: **[everanium/hqc](https://github.com/everanium/hqc)** (Go) and **[everanium/hqc-c](https://github.com/everanium/hqc-c)** (C99).
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/everanium/ohqc.svg)](https://pkg.go.dev/github.com/everanium/ohqc)
 [![golangci-lint](https://img.shields.io/badge/golangci--lint-passing-green)](https://golangci-lint.run)
 [![Coverage](https://img.shields.io/badge/coverage-98%25-brightgreen)](https://github.com/everanium/ohqc)
 [![License: Apache-2.0 / MIT](https://img.shields.io/badge/License-Apache_2.0_OR_MIT-blue.svg)](#license)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25777781-blue.svg)](https://doi.org/10.5281/zenodo.25777781)
 
 ---
 
